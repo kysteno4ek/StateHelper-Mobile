@@ -3,7 +3,7 @@ script_name('State Mobile')
 local author = script_author or script_authors
 author('Kane')
 script_description('Script for employees of state organizations on the Arizona Role Playing Mobile')
-script_version('3.1-neo.32')
+script_version('3.1-neo.33')
 script_properties('work-in-pause')
 
 -- State Mobile / NeoMLoader
@@ -119,7 +119,7 @@ do
 end
 local activeRoleplay
 local fastSettings = {}
-local gui,hall={},{}
+local gui,hall={},{validateSource=(...).validate}
 local settingsSearch=loadMobileModule("neo_search")
 local smartFormation = loadMobileModuleSafe('neo_formation')
 local neoAutomationModule = loadMobileModuleSafe('neo_automation')
@@ -4957,23 +4957,15 @@ function hall.settings()
         new_draw(16,73)
         gui.Text(26,26,'Автообновление',font[3])
         imgui.SetCursorPos(imgui.ImVec2(561,21))
-        gui.SwitchFalse(false)
+        if gui.Switch('##mobileAutoUpdate',setting.auto_update==true) then
+            setting.auto_update=not setting.auto_update
+            queueSettingsSave()
+            if setting.auto_update then hall.updater.check(false) end
+        end
         gui.DrawLine({16,53},{602,53},cl.line)
         gui.Text(26,63,'Звук уведомления',font[3])
         hall.soundChoice('update',58)
-        centered('State Mobile '..tostring(scr.version),309,192,bold_font[1])
-        imgui.PushStyleColor(imgui.Col.Text,imgui.ImVec4(.40,.40,.40,1))
-        centered('В NeoMLoader доступно ручное обновление.',309,212,font[3])
-        imgui.PopStyleColor()
-        if gui.Button(u8'Как обновить',{192,239},{230,27}) then imgui.OpenPopup('##neoUpdateGuide') end
-        if imgui.BeginPopupModal('##neoUpdateGuide',nil,imgui.WindowFlags.AlwaysAutoResize+imgui.WindowFlags.NoTitleBar) then
-            gui.Text(16,14,'Обновление State Mobile',bold_font[1])
-            gui.fit(16,50,510,'Сохраните копию папки StateMobile с вашими настройками.',font[3])
-            gui.fit(16,76,510,'Закройте игру и замените StateHelper-Mobile.lua.',font[3])
-            gui.fit(16,102,510,'Сохраните Settings.json и файлы своих отыгровок.',font[3])
-            if gui.Button(u8'Закрыть##neoUpdate',{16,140},{510,36}) then imgui.CloseCurrentPopup() end
-            imgui.SetCursorPos(imgui.ImVec2(540,190));imgui.Dummy(imgui.ImVec2(1,1));imgui.EndPopup()
-        end
+        hall.updater.draw()
     elseif tab_settings == 13 then
         local width,height=618,369
         local now=imgui.GetTime()
@@ -14572,6 +14564,194 @@ function asyncHttpRequest(url, resolve, reject)
     end
 end
 
+hall.updater=(function()
+    local root='https://raw.githubusercontent.com/kysteno4ek/StateHelper-Mobile/'
+    local limit=12*1024*1024
+    local status='Ожидание проверки'
+    local nextCheck,busy,offer,pending,lastNotice,installed=0,false
+    local function version(s)
+        local a,b,c=tostring(s):match('^(%d+)%.(%d+)%-neo%.(%d+)$')
+        assert(a and #a<=4 and #b<=4 and #c<=6)
+        return (tonumber(a)*10000+tonumber(b))*1000000+tonumber(c)
+    end
+    local function hex(s,n)
+        return type(s)=='string' and #s==n and s:match('^[0-9a-f]+$')
+    end
+    -- Android certificate filenames can use a different hash from LuaSec's OpenSSL.
+    local function systemBundle(ca)
+        if not hasLfs then return end
+        local pem={}
+        for file in lfs.dir(ca) do
+            if file:match('^%x+%.%d+$') then
+                local s=resources.read(ca..'/'..file,65536)
+                local cert=s and s:match('%-%-%-%-%-BEGIN CERTIFICATE%-%-%-%-%-[%w+/=%s]+%-%-%-%-%-END CERTIFICATE%-%-%-%-%-')
+                if cert then pem[#pem+1]=cert end
+            end
+        end
+        local path=dir..'/StateMobile/.update-ca.pem'
+        if #pem>0 and neo.write(path,table.concat(pem,'\n')..'\n') then return path end
+    end
+    local function download(path,max,progress)
+        local http=require 'copas.http'
+        local ca
+        for _,p in ipairs({'/apex/com.android.conscrypt/cacerts','/system/etc/security/cacerts'}) do
+            if doesDirectoryExist(p) then ca=p;break end
+        end
+        local built,bundle=pcall(systemBundle,assert(ca))
+        if not built then bundle=nil end
+        local parts,total,verified={},0,false
+        local request={url=root..path,method='GET',redirect=false,
+            timeout={connect=8,send=8,receive=25},
+            headers={['accept-encoding']='identity',['cache-control']='no-cache'},
+            sslparams={wrap={verify='peer',capath=ca,cafile=bundle,protocol='any',
+                options={'all','no_sslv2','no_sslv3','no_tlsv1','no_tlsv1_1'}}},
+            sink=function(chunk,err)
+                if err then return nil,err end
+                if chunk then
+                    total=total+#chunk
+                    if total>max then return nil,'size' end
+                    parts[#parts+1]=chunk
+                    if progress then status='Загрузка: '..math.floor(total*100/max)..' из 100' end
+                end
+                return 1
+            end}
+        local create=http.getcreatefunc(request)
+        request.create=function(r)
+            local conn=create(r)
+            local connect=conn.connect
+            conn.connect=function(self,...)
+                local ok,err=connect(self,...)
+                if not ok then return nil,err end
+                local cert=self.socket:getpeercertificate()
+                local san=cert and cert:extensions()['2.5.29.17']
+                for _,name in ipairs(san and san.dNSName or {}) do
+                    if name:lower()=='raw.githubusercontent.com' or name:lower()=='*.githubusercontent.com' then
+                        verified=true
+                        return ok
+                    end
+                end
+                self:close()
+                return nil,'certificate host'
+            end
+            return conn
+        end
+        local success,ok,code=pcall(http.request,request)
+        if bundle then os.remove(bundle) end
+        assert(success)
+        assert(ok and tonumber(code)==200 and verified and total<=max)
+        return table.concat(parts)
+    end
+    local function fail(reason,silent)
+        busy=false;pending=nil;status=reason
+        if not silent then hall.notify('{FF5345}[SH] '..reason,4000,nil,true) end
+    end
+    local function fetch(path,max,progress,silent,done)
+        busy=true
+        local ok=pcall(function()
+            local copas=require 'copas'
+            copas.addthread(function()
+                local success,data=pcall(download,path,max,progress)
+                if not success then fail('Ошибка загрузки с GitHub. Повторите позже.',silent);return end
+                lua_thread.create(function()
+                    if not pcall(done,data) then fail('Ошибка проверки или записи обновления',silent) end
+                end)
+            end)
+            if not neoHttpPump then
+                neoHttpPump=true
+                lua_thread.create(function()
+                    while not copas.finished() do copas.step(0);wait(0) end
+                    neoHttpPump=false
+                end)
+            end
+        end)
+        if not ok then fail('Не удалось запустить проверку',silent) end
+    end
+    local function blocked(auto)
+        return setting.first_start or run_sob or smartFormation.job or neo.roleplayBusy()
+            or (auto and windows.main[0])
+    end
+    local function install(auto)
+        if busy or not offer or installed then return end
+        if blocked(auto) then
+            pending=auto and 'auto' or 'manual'
+            status='Установка после завершения действий'
+            return
+        end
+        pending=nil
+        local m=offer
+        status='Загрузка обновления'
+        fetch(m.artifact_commit..'/StateHelper-Mobile.lua',m.size_bytes,true,false,function(data)
+            status='Проверка файла'
+            assert(#data==m.size_bytes)
+            local hash=require('sha256').new()
+            for i=1,#data,4096 do
+                hash:update(data:sub(i,i+4095))
+                if (i-1)%65536==0 then wait(0) end
+            end
+            assert(hash:final()==m.sha256)
+            hall.validateSource(data,m.version)
+            if auto and not setting.auto_update then busy=false;status='Доступна версия '..m.version;return end
+            if blocked(auto) then
+                busy=false;pending=auto and 'auto' or 'manual'
+                status='Установка после завершения действий'
+                return
+            end
+            local path=scr.path
+            local old=assert(resources.read(path,limit))
+            assert(old:find("script_version('"..scr.version.."')",1,true))
+            if settingsDirtyAt then assert(save()) end
+            assert(neo.write(path..'.pre-update.bak',old))
+            assert(neo.write(path,data))
+            installed=true;busy=false;offer=nil
+            status='Установлено '..m.version..'. Перезапустите игру.'
+            hall.notify('{55CC77}[SH] Установлена версия '..m.version,3500,nil,true)
+            wait(800)
+            if not blocked(auto) then pcall(function() scr:reload() end) end
+        end)
+    end
+    local function check(silent)
+        if busy or installed or pending then return end
+        nextCheck=os.time()+1800
+        offer=nil;status='Проверка обновлений'
+        fetch('main/update.json?t='..os.time(),65536,false,silent,function(data)
+            local m=decodeJson(data)
+            assert(hex(m.artifact_commit,40) and hex(m.sha256,64))
+            assert(type(m.size_bytes)=='number' and m.size_bytes%1==0 and m.size_bytes>0 and m.size_bytes<=limit)
+            local newer=version(m.version)>version(scr.version)
+            busy=false
+            if not newer then status='Установлена актуальная версия';return end
+            offer=m;status='Доступна версия '..m.version
+            if lastNotice~=m.version then
+                lastNotice=m.version
+                hall.notify('{55CC77}[SH] '..status,4500,nil,true)
+                hall.tone('update')
+            end
+            if setting.auto_update then install(true) end
+        end)
+    end
+    local function tick()
+        if not uiReady or busy or installed or setting.first_start then return end
+        if pending then
+            if pending=='auto' and not setting.auto_update then pending=nil;status='Доступна версия '..offer.version
+            elseif not blocked(pending=='auto') then install(pending=='auto') end
+        elseif os.time()>=nextCheck then check(true) end
+    end
+    local function draw()
+        centered('State Mobile '..scr.version,309,145,bold_font[1])
+        centered(status,309,177,font[3])
+        if not busy and not installed then
+            if pending then
+                if gui.Button(u8'Отложить',{194,215},{230,30}) then pending=nil;status='Доступна версия '..offer.version end
+            else
+                if gui.Button(u8'Проверить обновления',{offer and 74 or 194,215},{230,30}) then check(false) end
+                if offer and gui.Button(u8'Установить',{314,215},{230,30}) then install(false) end
+            end
+        end
+        centered('Обновляется только скрипт. Настройки и отыгровки сохраняются.',309,274,font[3])
+    end
+    return {tick=tick,draw=draw,check=check,install=install}
+end)()
+
 asyncSefonHttpRequest=function(url,headers,done)
     local ok,copas=pcall(require,'copas')
     local loaded,transport=pcall(require,'copas.http')
@@ -16447,6 +16627,7 @@ do
 end
 
 runtimeTick=function()
+    hall.updater.tick()
     hall.broadcast.tick()
     neoLicense.tick()
     neoAutomation.tick()
@@ -16567,7 +16748,16 @@ mobileToastFrame.HideCursor=true
     local compile=loadstring or load
     local fn,why=compile(gameSource,'@StateHelper-Mobile.lua/main')
     assert(fn,why)
-    return fn({chunk=chunk,load=loadModule})
+    local function validate(data,version)
+        assert(data:sub(1,2)=='--' and data:find("script_name('State Mobile')",1,true))
+        assert(data:sub(1,1024):find("script_version('"..version.."')",1,true))
+        assert(compile(data,'@mobile-update'))
+        local _,start=data:find('local source=[========[',1,true)
+        local stop=data:find(']========]',start+1,true)
+        local body=data:sub(start+1,stop-1):gsub('[\194-\244][\128-\191]+',cp)
+        assert(compile(body,'@mobile-update/main'))
+    end
+    return fn({chunk=chunk,load=loadModule,validate=validate})
 end
 
 -- State Mobile modules
