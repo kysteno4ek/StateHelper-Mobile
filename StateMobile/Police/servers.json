@@ -1,0 +1,135 @@
+{
+  "Phoenix": [
+    "185.169.134.3:7777",
+    "phoenix.arizona-rp.com:7777"
+  ],
+  "Tucson": [
+    "185.169.134.4:7777",
+    "tucson.arizona-rp.com:7777"
+  ],
+  "Scottdale": [
+    "185.169.134.43:7777",
+    "scottdale.arizona-rp.com:7777"
+  ],
+  "Winslow": [
+    "185.169.134.173:7777",
+    "winslow.arizona-rp.com:7777"
+  ],
+  "Brainburg": [
+    "185.169.134.45:7777",
+    "brainburg.arizona-rp.com:7777"
+  ],
+  "BumbleBee": [
+    "80.66.82.87:7777",
+    "bumblebee.arizona-rp.com:7777"
+  ],
+  "CasaGrande": [
+    "80.66.82.188:7777",
+    "casagrande.arizona-rp.com:7777"
+  ],
+  "Chandler": [
+    "185.169.134.44:7777",
+    "chandler.arizona-rp.com:7777"
+  ],
+  "Christmas": [
+    "80.66.82.54:7777",
+    "christmas.arizona-rp.com:7777"
+  ],
+  "Faraway": [
+    "80.66.82.82:7777",
+    "faraway.arizona-rp.com:7777"
+  ],
+  "Gilbert": [
+    "80.66.82.191:7777",
+    "gilbert.arizona-rp.com:7777"
+  ],
+  "Glendale": [
+    "185.169.134.171:7777",
+    "glendale.arizona-rp.com:7777"
+  ],
+  "Holiday": [
+    "80.66.82.132:7777",
+    "holiday.arizona-rp.com:7777"
+  ],
+  "Kingman": [
+    "185.169.134.172:7777",
+    "kingman.arizona-rp.com:7777"
+  ],
+  "Mesa": [
+    "185.169.134.59:7777",
+    "mesa.arizona-rp.com:7777"
+  ],
+  "Page": [
+    "80.66.82.168:7777",
+    "page.arizona-rp.com:7777"
+  ],
+  "Payson": [
+    "185.169.134.174:7777",
+    "payson.arizona-rp.com:7777"
+  ],
+  "Prescott": [
+    "185.169.134.166:7777",
+    "prescott.arizona-rp.com:7777"
+  ],
+  "QueenCreek": [
+    "80.66.82.200:7777",
+    "queencreek.arizona-rp.com:7777"
+  ],
+  "RedRock": [
+    "185.169.134.61:7777",
+    "redrock.arizona-rp.com:7777"
+  ],
+  "SaintRose": [
+    "185.169.134.5:7777",
+    "saintrose.arizona-rp.com:7777"
+  ],
+  "Sedona": [
+    "80.66.82.144:7777",
+    "sedona.arizona-rp.com:7777"
+  ],
+  "ShowLow": [
+    "80.66.82.190:7777",
+    "showlow.arizona-rp.com:7777"
+  ],
+  "SunCity": [
+    "80.66.82.159:7777",
+    "suncity.arizona-rp.com:7777"
+  ],
+  "Surprise": [
+    "185.169.134.109:7777",
+    "surprise.arizona-rp.com:7777"
+  ],
+  "Wednesday": [
+    "80.66.82.128:7777",
+    "wednesday.arizona-rp.com:7777"
+  ],
+  "Yava": [
+    "80.66.82.113:7777",
+    "yava.arizona-rp.com:7777"
+  ],
+  "Yuma": [
+    "185.169.134.107:7777",
+    "yuma.arizona-rp.com:7777"
+  ],
+  "Love": [
+    "80.66.82.33:7777",
+    "love.arizona-rp.com:7777"
+  ],
+  "Mirage": [
+    "80.66.82.39:7777",
+    "mirage.arizona-rp.com:7777"
+  ],
+  "Drake": [
+    "drake.arizona-rp.com:7777",
+    "80.66.82.22:7777"
+  ],
+  "VC": [
+    "80.66.82.147:7777",
+    "vicecity.arizona-rp.com:7777"
+  ],
+  "Space": [
+    "80.66.82.199:7777",
+    "space.arizona-rp.com:7777"
+  ],
+  "Home": []
+}
