@@ -4969,7 +4969,7 @@ function hall.settings()
         if imgui.BeginPopupModal('##neoUpdateGuide',nil,imgui.WindowFlags.AlwaysAutoResize+imgui.WindowFlags.NoTitleBar) then
             gui.Text(16,14,'Обновление State Mobile',bold_font[1])
             gui.fit(16,50,510,'Сохраните копию папки StateMobile с вашими настройками.',font[3])
-            gui.fit(16,76,510,'Закройте игру и замените StateHelper NeoMLoader.lua.',font[3])
+            gui.fit(16,76,510,'Закройте игру и замените StateHelper-Mobile.lua.',font[3])
             gui.fit(16,102,510,'Сохраните Settings.json и файлы своих отыгровок.',font[3])
             if gui.Button(u8'Закрыть##neoUpdate',{16,140},{510,36}) then imgui.CloseCurrentPopup() end
             imgui.SetCursorPos(imgui.ImVec2(540,190));imgui.Dummy(imgui.ImVec2(1,1));imgui.EndPopup()
@@ -16565,7 +16565,7 @@ mobileToastFrame.HideCursor=true
 ]========]
     local gameSource=source:gsub('[\194-\244][\128-\191]+',cp)
     local compile=loadstring or load
-    local fn,why=compile(gameSource,'@StateHelper NeoMLoader.lua/main')
+    local fn,why=compile(gameSource,'@StateHelper-Mobile.lua/main')
     assert(fn,why)
     return fn({chunk=chunk,load=loadModule})
 end
@@ -75172,7 +75172,7 @@ return widgets
         local src=bundled[key]
         if src then
             local path='lib/'..key:gsub('%.','/')..'.lua'
-            local fn,err=compile(src,'@StateHelper NeoMLoader.lua/'..path)
+            local fn,err=compile(src,'@StateHelper-Mobile.lua/'..path)
             if not fn then error(err,0) end
             return fn,path
         end

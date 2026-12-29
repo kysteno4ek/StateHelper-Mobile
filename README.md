@@ -7,8 +7,8 @@
 ## Установка
 
 1. Закройте игру и сохраните копию папки `neomloader`.
-2. Скопируйте содержимое папки StateHelper-Mobile-main из ZIP в `Android/media/com.arizona21.game.web/neomloader`. Файл `StateHelper NeoMLoader.lua`, папки `StateMobile`, `lib` и файл `SHA256SUMS.txt` должны лежать рядом.
-3. Объедините папки при обновлении. Сохраните личные настройки, профили, плейлисты и отыгровки.
+2. Скопируйте содержимое папки StateHelper-Mobile-main из ZIP в `Android/media/com.arizona21.game.web/neomloader`. Файл `StateHelper-Mobile.lua`, папки `StateMobile`, `lib` и файл `SHA256SUMS.txt` должны лежать рядом.
+3. Уберите предыдущий Lua-файл хелпера из папки загрузчика, чтобы не запускать две копии. Объедините папки при обновлении. Сохраните личные настройки, профили, плейлисты и отыгровки.
 4. Запустите игру и введите `/sh`. Подробнее в [инструкции](INSTALL.txt).
 
 ## Отыгровки
