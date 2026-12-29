@@ -2,20 +2,20 @@
 
 Хелпер для Arizona RP Mobile и NeoMLoader ARM64. Открыть меню в игре можно командой `/sh`.
 
-**[Скачать полную сборку для Android](https://github.com/kysteno4ek/StateHelper-Mobile/releases/download/v3.1-neo.32/StateHelper-Mobile-3.1-neo.32.zip)** · [Скачать только отыгровки](https://github.com/kysteno4ek/StateHelper-Mobile/releases/download/v3.1-neo.32/pc-roleplays.json)
+**[Скачать полную сборку для Android](https://github.com/kysteno4ek/StateHelper-Mobile/archive/refs/heads/main.zip)** · [Скачать только отыгровки](https://raw.githubusercontent.com/kysteno4ek/StateHelper-Mobile/main/StateMobile/roleplays-catalog.json)
 
 ## Установка
 
 1. Закройте игру и сохраните копию папки `neomloader`.
-2. Распакуйте полный ZIP в `Android/media/com.arizona21.game.web/neomloader`. Файл `StateHelper NeoMLoader.lua`, папки `StateMobile`, `lib` и файл `SHA256SUMS.txt` должны лежать рядом.
+2. Скопируйте содержимое папки StateHelper-Mobile-main из ZIP в `Android/media/com.arizona21.game.web/neomloader`. Файл `StateHelper NeoMLoader.lua`, папки `StateMobile`, `lib` и файл `SHA256SUMS.txt` должны лежать рядом.
 3. Объедините папки при обновлении. Сохраните личные настройки, профили, плейлисты и отыгровки.
 4. Запустите игру и введите `/sh`. Подробнее в [инструкции](INSTALL.txt).
 
 ## Отыгровки
 
-[Каталог отыгровок](StateMobile/pc-roleplays.json) уже входит в полную сборку. Если скачиваете его отдельно, поместите файл в `neomloader/StateMobile/pc-roleplays.json` без переименования.
+[Каталог отыгровок](StateMobile/roleplays-catalog.json) уже входит в полную сборку. Если скачиваете его отдельно, поместите файл в `neomloader/StateMobile/roleplays-catalog.json` без переименования.
 
-Для нового профиля хелпер выбирает общие шаблоны и шаблоны вашей организации. Чтобы добавить отыгровки вручную, откройте **Главное → Параметры скрипта → На телефоне → Отыгровки ПК** и выберите группу.
+Для нового профиля хелпер выбирает общие шаблоны и шаблоны вашей организации. Чтобы добавить отыгровки вручную, откройте **Главное → Параметры скрипта → На телефоне → Отыгровки** и выберите группу.
 
 | Группа | Шаблонов в мобильном каталоге |
 |---|---:|

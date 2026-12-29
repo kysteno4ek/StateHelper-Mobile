@@ -1284,7 +1284,7 @@ function neo.seedDefaultRoleplays()
     local org=tonumber(setting.org) or 1
     local group=org<=4 and 'hospital' or org==5 and 'driving_school' or org==6 and 'government'
        or org<=8 and 'army' or org==9 and 'fire_department' or org==10 and 'jail' or org<=15 and 'police' or 'smi'
-    local catalog=neo.readCatalog(dir..'/StateMobile/pc-roleplays.json',decodeJson,hasLfs and lfs or nil)
+    local catalog=neo.readCatalog(dir..'/StateMobile/roleplays-catalog.json',decodeJson,hasLfs and lfs or nil)
     if not catalog then return {},false end
     local staged,reserved={}, {'sh','shscale','stop','continue','shfastdebug','shmodules','shdiag','shsmi','shefir','shefire','me','do','todo','time','stats','members'}
     for _,name in ipairs(setting.command_tabs or {}) do reserved[#reserved+1]=name end
@@ -1501,7 +1501,7 @@ function main()
     neoDiag.installPackets(addEventHandler,hook.INTERFACE,raknetBitStreamGetNumberOfBytesUsed)
     if type(addEventHandler)=='function' then pcall(addEventHandler,'onReceivePacket',hall.interviewPacket) end
     if not setting.first_start then
-        local catalog = neo.readCatalog(dir..'/StateMobile/pc-roleplays.json',decodeJson,hasLfs and lfs or nil)
+        local catalog = neo.readCatalog(dir..'/StateMobile/roleplays-catalog.json',decodeJson,hasLfs and lfs or nil)
         if catalog then
             local list, report = neo.migrateRoleplays(catalog,cmd[1],setting.org)
             if #report.changes > 0 then
@@ -3325,11 +3325,11 @@ local function neoSettingsPage(section)
             return
         end
         if neoCatalog==nil and neoCatalogError==nil then
-            neoCatalog,neoCatalogError=neo.readCatalog(dir .. '/StateMobile/pc-roleplays.json',decodeJson,hasLfs and lfs or nil)
+            neoCatalog,neoCatalogError=neo.readCatalog(dir .. '/StateMobile/roleplays-catalog.json',decodeJson,hasLfs and lfs or nil)
         end
-        centered('Библиотека отыгровок ПК', 309, 20, bold_font[1])
+        centered('Библиотека отыгровок', 309, 20, bold_font[1])
         if not neoCatalog then
-            centered(neoCatalogError and u8:decode(neoCatalogError) or 'Файл pc-roleplays.json не найден',309,65)
+            centered(neoCatalogError and u8:decode(neoCatalogError) or 'Файл roleplays-catalog.json не найден',309,65)
             return
         end
         for i, group in ipairs(neoCatalog) do
@@ -3608,7 +3608,7 @@ do
     function hall.mobileOptions()
         gui.Text(26,312,'На телефоне',bold_font[1])
         if gui.Button(u8'Масштаб интерфейса##neoScaleSettings',{16,344},{289,38}) then openNeoSettings(23) end
-        if gui.Button(u8'Отыгровки ПК##catalog',{312,344},{289,38}) then openNeoSettings(25) end
+        if gui.Button(u8'Отыгровки##catalog',{312,344},{289,38}) then openNeoSettings(25) end
         if gui.Button(u8'Календарь напоминаний##legacy',{16,389},{289,38}) then
             neoTimers.select('legacy');tab,name_tab='reminder',neoTimers.title
         end
@@ -11941,7 +11941,7 @@ local function fastAllowed(org, command)
     local alias=tostring(command or ''):lower():match('^%s*/?([%w_]+)')
     if alias=='smigo' or (org=='smi' and alias=='go') then return false end
     if not fastSettings.catalog then
-        neoCatalog = neoCatalog or neo.readCatalog(dir .. '/StateMobile/pc-roleplays.json', decodeJson, hasLfs and lfs or nil)
+        neoCatalog = neoCatalog or neo.readCatalog(dir .. '/StateMobile/roleplays-catalog.json', decodeJson, hasLfs and lfs or nil)
         if not neoCatalog then return true end
         local map = {}
         for i, group in ipairs(neoCatalog) do
@@ -23113,9 +23113,9 @@ end
 features.validateCommand = validateCommand
 
 function features.readCatalog(path, decode, lfs)
-    if not safePath(path, 'pc-roleplays.json', lfs) then return nil, 'Небезопасный путь к каталогу' end
+    if not safePath(path, 'roleplays-catalog.json', lfs) then return nil, 'Небезопасный путь к каталогу' end
     local catalog = features.readJson(path, decode)
-    if not catalog then return nil, 'Не удалось прочитать pc-roleplays.json' end
+    if not catalog then return nil, 'Не удалось прочитать roleplays-catalog.json' end
     if arrayLength(catalog, #catalogGroups) ~= #catalogGroups then return nil, 'Неверный список групп каталога' end
     local names = {}
     for index, group in ipairs(catalog) do
@@ -28391,7 +28391,7 @@ S.entries={
  {21,'РП зона','сцена'},
  {24,'Браузер','поиск яндекс google форум закладки youtube'},
     {22,'Действия','чат'},
- {25,'Отыгровки ПК','каталог шаблоны команд импорт отыгровок'},
+ {25,'Отыгровки','каталог шаблоны команд импорт отыгровок'},
  {23,'Масштаб интерфейса','размер меньше больше'},
  {26,'Умный строй','действия таймер явка участники'}
 }
