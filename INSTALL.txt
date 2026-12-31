@@ -1,4 +1,4 @@
-State Mobile 3.1-neo.36 для NeoMLoader ARM64
+State Mobile 3.1-neo.37 для NeoMLoader ARM64
 Однофайловая сборка UPDATE
 
 Весь Lua-код находится в StateHelper-Mobile.lua. Исходный файл сохранён в UTF-8.
