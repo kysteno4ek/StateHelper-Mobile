@@ -3,7 +3,7 @@ script_name('State Mobile')
 local author = script_author or script_authors
 author('Kane')
 script_description('Script for employees of state organizations on the Arizona Role Playing Mobile')
-script_version('3.1-neo.38')
+script_version('3.1-neo.39')
 script_properties('work-in-pause')
 
 -- State Mobile / NeoMLoader
@@ -34085,7 +34085,7 @@ return function(raw)
     function ui.GetPhysicalWindowPos() return raw.GetWindowPos() end
     function ui.GetPhysicalWindowSize() return raw.GetWindowSize() end
 
-    for _, name in ipairs({'CalcTextSize', 'GetCursorScreenPos', 'GetMousePos', 'GetWindowPos', 'GetWindowSize'}) do
+    for _, name in ipairs({'CalcTextSize', 'GetCursorPos', 'GetCursorScreenPos', 'GetMousePos', 'GetWindowPos', 'GetWindowSize'}) do
         local original = raw[name]
         ui[name] = function(...) return scaleVector(original(...), 1 / factor) end
     end
