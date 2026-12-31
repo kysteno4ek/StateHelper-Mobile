@@ -3,12 +3,203 @@ script_name('State Mobile')
 local author = script_author or script_authors
 author('Kane')
 script_description('Script for employees of state organizations on the Arizona Role Playing Mobile')
-script_version('3.1-neo.35')
+script_version('3.1-neo.36')
 script_properties('work-in-pause')
 
 -- State Mobile / NeoMLoader
 -- Разделы файла: основной скрипт, 31 модуль хелпера, резервные библиотеки NeoMLoader.
 -- Исходный текст в UTF-8. Строки основного скрипта используют игровую кодировку.
+local function newTransport(dir,resources,neo,hasLfs,lfs,doesDirectoryExist)
+    local root='https://raw.githubusercontent.com/kysteno4ek/StateHelper-Mobile/'
+    -- Android certificate filenames can use a different hash from LuaSec's OpenSSL.
+    local function systemBundle(ca)
+        if not hasLfs then return end
+        local pem={}
+        for file in lfs.dir(ca) do
+            if file:match('^%x+%.%d+$') then
+                local s=resources.read(ca..'/'..file,65536)
+                local cert=s and s:match('%-%-%-%-%-BEGIN CERTIFICATE%-%-%-%-%-[%w+/=%s]+%-%-%-%-%-END CERTIFICATE%-%-%-%-%-')
+                if cert then pem[#pem+1]=cert end
+            end
+        end
+        local path=dir..'/StateMobile/.update-ca.pem'
+        if #pem>0 and neo.write(path,table.concat(pem,'\n')..'\n') then return path end
+    end
+    local ca,bundle
+    local function close()
+        if bundle then os.remove(bundle);bundle=nil end
+        ca=nil
+    end
+    local function download(path,max,progress)
+        local http=require 'copas.http'
+        if not ca then
+            for _,p in ipairs({'/apex/com.android.conscrypt/cacerts','/system/etc/security/cacerts'}) do
+                if doesDirectoryExist(p) then ca=p;break end
+            end
+            local built,result=pcall(systemBundle,assert(ca))
+            if built then bundle=result end
+        end
+        local parts,total,verified={},0,false
+        local request={url=root..path,method='GET',redirect=false,
+            timeout={connect=8,send=8,receive=25},
+            headers={['accept-encoding']='identity',['cache-control']='no-cache'},
+            sslparams={wrap={verify='peer',capath=ca,cafile=bundle,protocol='any',
+                options={'all','no_sslv2','no_sslv3','no_tlsv1','no_tlsv1_1'}}},
+            sink=function(chunk,err)
+                if err then return nil,err end
+                if chunk then
+                    total=total+#chunk
+                    if total>max then return nil,'size' end
+                    parts[#parts+1]=chunk
+                    if progress then progress(total,max) end
+                end
+                return 1
+            end}
+        local create=http.getcreatefunc(request)
+        request.create=function(r)
+            local conn=create(r)
+            local connect=conn.connect
+            conn.connect=function(self,...)
+                local ok,err=connect(self,...)
+                if not ok then return nil,err end
+                local cert=self.socket:getpeercertificate()
+                local san=cert and cert:extensions()['2.5.29.17']
+                for _,name in ipairs(san and san.dNSName or {}) do
+                    if name:lower()=='raw.githubusercontent.com' or name:lower()=='*.githubusercontent.com' then
+                        verified=true
+                        return ok
+                    end
+                end
+                self:close()
+                return nil,'certificate host'
+            end
+            return conn
+        end
+        local success,ok,code=pcall(http.request,request)
+        assert(success)
+        assert(ok and tonumber(code)==200 and verified and total<=max)
+        return table.concat(parts)
+    end
+    return download,close
+end
+
+local resourceIndex=[=[
+178560 865974823f626b4ed735ada56c517bf9aa98cd307cc2d4af2e0e7a6d5ccd61b5  StateMobile/Fonts/Caveat400.ttf
+178544 762d741c520350c488a017e91fd45324cce98eff703ff5afea04842688e77058  StateMobile/Fonts/Caveat700.ttf
+45684 068caeef195dc794d4218b51af91cb7fcfde2c70a4647dfd902577b9b6b237a0  StateMobile/Fonts/Comfortaa300.ttf
+45684 97a2ed38c0c65ab26850ea00c0b5aebdde9c1fce7d9ba11b06a4ce039f29972b  StateMobile/Fonts/Comfortaa400.ttf
+45612 55ddf112202b1c654c0685bff051f8dada5b099e921ee2726a7c563ab8b3c38b  StateMobile/Fonts/Comfortaa700.ttf
+453296 c7efc5d8037664a594680f179e55c6f89c220366da9bb8d2d0cac35047c7a795  StateMobile/Fonts/SF600.ttf
+456924 e75223787620bb8ba1b9f97f68c5e1fbe659d92cc61439cb81b4cef1ec8c0544  StateMobile/Fonts/SF800.ttf
+39766 ae953ebf7957286b949933320d0b65b499d6150bd16ec4f4d2237300121eb90f  StateMobile/Images/90s Eurodance.png
+20825 0612c7d494813737f992cc8be9b595653c386647f38a57ee1adef57ec968d42e  StateMobile/Images/Chanson.png
+11090 8372c83fdfbe5bb371f57cca2e2208e34b4ae655e0f17dca76de380bf01e141d  StateMobile/Images/DFM.png
+10470 0c478c4c0559bba3aa822248739878f48724edc8e755e29e23d505e5a659f44e  StateMobile/Images/Dacha.png
+11415 f05839b4d8b41f3acbba0a125b65d62c4daef483dd160b3d18dc23cfa4b36c42  StateMobile/Images/Europa Plus.png
+41689 eb261eff974fc4988c7d95bc4b4779fb49791436454b734c05dc729aa9ce467a  StateMobile/Images/Hitmoz.png
+28157 63b9e8980b3637681c0de9ea1a638d5023869cd67ebff09f41ac82370d3f26f7  StateMobile/Images/LoFi Hip-Hop.png
+18911 4ae7f70850860db1765dbe0ee4cbc3fa2e781def0192e406fdb4a7d8433c47e0  StateMobile/Images/Maximum.png
+13637 030ecae53de9c5f96f5719c8aa4c2bc31a13a50f13650451c461c6dce3ae0bfc  StateMobile/Images/Mayak.png
+11391 35d0aed9f8720e82392cf3ca4efb012f5833778f67d1a39a50bbe50d3aa0c362  StateMobile/Images/Nashe.png
+7011 a59e5918e3644eba1d34f86149e9c4d1945a2610aeeb901d7a337405af43af30  StateMobile/Images/No label.png
+12624 e72502e2c992407a890476e0a746e7f3a346991b3bbceb9d160d317877f7891b  StateMobile/Images/Record Bighits Label.png
+5961 8eca3dca438cf871c3bfa66e40c12917f1b518f6fb016d0a353f1b2e78c6462a  StateMobile/Images/Record Dance Label.png
+13692 0746e8437c22293d2e8aae54ebf29b09c8a4970a62742774ef317729d4ff096e  StateMobile/Images/Record Dupstep Label.png
+13389 e96aacad687543aa12f4182f3b91c2ef36f72985ad13d66d5eab010025785e34  StateMobile/Images/Record GopFM Label.png
+9395 250b2c6a09a4286f8c09b152d2f697a606d1d64f25292e621334a98a3f76863c  StateMobile/Images/Record Megamix Label.png
+9196 716ffcdf34acb845ed522babe1eb55ff7cb42299c1cd438a10863fc6fb8d0ed6  StateMobile/Images/Record Organic Label.png
+9462 c5fb521e9d7753953ad1d504bb07974f2682fec3acd04ebdeaad09d9aff2b0fc  StateMobile/Images/Record Party Label.png
+18507 8ae9a8b018c13694a81b2d1ef9666c4324942e837385e392d6e8025a469b0ac4  StateMobile/Images/Record Phonk Label.png
+15698 cf631148511d3e4f976d927b5a8813b0b4d2f4a4406329aeb956b28442d02770  StateMobile/Images/Record Ruki Vverh Label.png
+19771 8aca183c0ab214bb4e6b2c322fe0f078d4de6a8fd7a7044e3012b40f0f2823ab  StateMobile/Images/Record Russianhits Label.png
+27336 2f353e9b14827f961a87bbc9e5ae3f2cec7899c2132e70ba14ac09eab5925f53  StateMobile/Images/Road.png
+15727 658a9b9feb30cb3dd8652eb1af6534e1e8851afcd6eb83186fab050c716352ac  StateMobile/Images/SeFon.png
+12857 931bb99d7af3015d6a196bd3623f00b60c78da68319606a227fc8154e2a817d3  StateMobile/Images/YandexMusic.png
+5201 19a5b07b0bc8628030c547d666ec3ffe17b2ca36dab79a3e6c97d2292ec51ba1  StateMobile/Images/logo update.png
+940386 abb79c931e48e780edb8f7e7dba2b642bafe7870d1daf4022186e677c3e5b6d9  StateMobile/Images/search-google.png
+746516 769a96ad8b9685b87a7133a548c5972bce196fe1ccbfc78141203bbf57a17b01  StateMobile/Images/search-yandex.png
+31394 aff6cbedfad91d2e441b972b1e3fe799ac505c9a749bcdb6b603d98aa299ecad  StateMobile/Police/AutoSu/Brainburg.json
+57901 5b76e6c560075e196266161da598f06f0e3159b9f8642943f1a9d30a7f6aa365  StateMobile/Police/AutoSu/BumbleBee.json
+41367 bc212747d1477467a32ce1bbf135d8d1350ddb7363f8414b7abfe4591f0eaa71  StateMobile/Police/AutoSu/CasaGrande.json
+48823 6beebc73619f2ba2f62284cc3eb2966cee86ed40dc2391baa4d244e24cc87167  StateMobile/Police/AutoSu/Chandler.json
+40023 158d6aa93fa104989ae1f1e328f3074291c75e7df4d8420190f2d9c331700b85  StateMobile/Police/AutoSu/Christmas.json
+27418 c7c360d23a92011d9008ce0242e1afe5fb03b4ed73796c2d877f82914e195c6e  StateMobile/Police/AutoSu/Drake.json
+42069 c79f6e1a33f052809b624c3156d2486186ab73e9e0fd6e086e5da6fef1be6f40  StateMobile/Police/AutoSu/Faraway.json
+90491 452361743362125495230d48e964a201697a17d6a244a9cf2c23f25e4c61a398  StateMobile/Police/AutoSu/Gilbert.json
+78309 8a82197f5ee8e01832ccf5a8b66c10adf5a506c341dc8d19d9d4d0af502707c4  StateMobile/Police/AutoSu/Glendale.json
+20031 7de6c42118505e39c07d54e066af06b43906c82aee5c5cdf358bd62b0c2b3158  StateMobile/Police/AutoSu/Holiday.json
+146387 022b903b986ca25da08f9e365c328ea6dae07fd25d65517767788577209c991c  StateMobile/Police/AutoSu/Home.json
+39017 0aecc2d72b1b3be077cad7566dde308c4e52a1a4bd6bf0f7f887a02a3c177519  StateMobile/Police/AutoSu/Kingman.json
+110565 dadcf9ffead1732ca12ee3d028b4e409ffb6177d5d6dfd4d95e12596253ea42a  StateMobile/Police/AutoSu/Love.json
+66109 600047390b89ddf968b3a6d28fe9bf019a3349c9d43f9a414be0bf24766b8350  StateMobile/Police/AutoSu/Mesa.json
+68428 c52eefb9c8c52816981f0396accd8c651800ad3a29b15250d7f304040afa365e  StateMobile/Police/AutoSu/Mirage.json
+84433 5e23f5cf02c0c5bb6bfaba34e5be7ae79d3bf60cc2186cac6143333d4b59eab2  StateMobile/Police/AutoSu/Page.json
+71552 83ec2eedb191138af786ca8577b0b675623777aa1e9ede64e2a4ad242720a0e3  StateMobile/Police/AutoSu/Payson.json
+17626 15d6a12f928bbe7f5867066212b400f336b9e48fe3ebaacaf29e207269cb62cf  StateMobile/Police/AutoSu/Phoenix.json
+54580 683fe3dd428f5365a517c81b7faa8a33ed4db0bc38166fcd39709bcfdaa95e91  StateMobile/Police/AutoSu/Prescott.json
+41283 d662c57c0842fcff3feaca8ce6c8025dfab77b75ab2323d275fdd9137e21a45a  StateMobile/Police/AutoSu/QueenCreek.json
+74420 7130eea29e718ae9ad4435be214c6a9783320bdb5680d635cd1330f0b89b2719  StateMobile/Police/AutoSu/RedRock.json
+48896 5155fc0db29a89ed949fc2fe565402a62e5af7f9838baabe83c4d1255b8b3039  StateMobile/Police/AutoSu/SaintRose.json
+43481 a5efa23e8840e057e19c6eeb18b1791f2568e768cd35186abd8e513775f4c660  StateMobile/Police/AutoSu/Scottdale.json
+57344 f0a1988bdf02131833b6ce8a87935d8bca4cb0c4984f28ea0da1a4ca6c0dc42c  StateMobile/Police/AutoSu/Sedona.json
+74602 f8cbc853fd1cab2aeec28766e26740e4f8b0ad3f8a11a5699c5647d159dd2b40  StateMobile/Police/AutoSu/ShowLow.json
+57413 bbb8019ab03b960e679cfc7371d82d27d18b37bda9d97e6ab51189c103c647d7  StateMobile/Police/AutoSu/Space.json
+45641 de3942dfb93ce3761e7314aa5a9849502651a0339c8246fef9f7e620b30b6d03  StateMobile/Police/AutoSu/SunCity.json
+115970 6f942649f417df836f3648eb41792582a52a87f7327dd4eeb6c9dc741360707d  StateMobile/Police/AutoSu/Surprise.json
+36694 f83b7f0370937222955e47ff29aaf79e910bb08e3aa27f2dfb58cb90fddf1215  StateMobile/Police/AutoSu/Tucson.json
+12033 05cbf4661d50ac9ffc50b81e00c5c0b85a10547e8fd3cae69623373ded8d7a52  StateMobile/Police/AutoSu/VC.json
+49206 3925f473a11bd0068f714e6563689c34d09db9e4bb385341be281ccc23952f73  StateMobile/Police/AutoSu/Wednesday.json
+116606 216d95f4c4abb5fa329ed3a3b82dfa3b09fc43cbc3368f2b261422915b15fad9  StateMobile/Police/AutoSu/Winslow.json
+27254 6677010ef9c7a9ab628f76809f60181b1f26d8d0ee58e3ff6ec2491862ba5a16  StateMobile/Police/AutoSu/Yava.json
+66109 600047390b89ddf968b3a6d28fe9bf019a3349c9d43f9a414be0bf24766b8350  StateMobile/Police/AutoSu/Yuma.json
+10822 f5b224b9f83309678f52d2825689209b0ae835c709a7b6f647063346f699cec4  StateMobile/Police/AutoTicket/Brainburg.json
+6254 fedae351f764a3014c75f025748da767f7ab7c0adce24db3788657f363293fb1  StateMobile/Police/AutoTicket/BumbleBee.json
+11675 7bdbcfd68e9b4a6cae02cd2ec8a9334c1347c5fca210b763263d635389b4a65d  StateMobile/Police/AutoTicket/CasaGrande.json
+38067 3daf7f8b957ae383dedbe9313090431d9910ef554cb99ad3dce415afe5ff7dc6  StateMobile/Police/AutoTicket/Chandler.json
+4275 cc0549935f9a0b323570592c485ca871b8b11c672ad22ba5831abf1aa2d06714  StateMobile/Police/AutoTicket/Christmas.json
+9658 8bf429d76d0c4785765c825ca7863ad4e8aeb0c0b350e22cf021540e6b676757  StateMobile/Police/AutoTicket/Drake.json
+30334 78d280e5f6fa5ea952e4c563368eab406c9ab286d9f3f5db5819ef25e5ea3335  StateMobile/Police/AutoTicket/Faraway.json
+21347 b0d5ddf1adb77f91ad75b2b872eee8853496dd5b47bb703a8aab2380ef518b50  StateMobile/Police/AutoTicket/Gilbert.json
+100872 06ebbea784ad8ddd736e03afe39490fa0e96c6b43e32e080c874ede36a161ab2  StateMobile/Police/AutoTicket/Glendale.json
+13741 f362168a04180ff248bc7eef92812427015cbef6a2d3e96ac406f3a161e52754  StateMobile/Police/AutoTicket/Holiday.json
+115079 7d911b6e1666c97756a752cb6448d5926bbacfb3c46954e715e313a587c9d88d  StateMobile/Police/AutoTicket/Home.json
+9860 b13e5a751c76399fc74ec77ec7e1efab7ce85218b446eace175ee71f5ce5f024  StateMobile/Police/AutoTicket/Kingman.json
+65848 c5abcc5353b593fea17cd657a69fbeca5fa312fbe3324475415694bc10dbfbe9  StateMobile/Police/AutoTicket/Love.json
+18637 03457ba4477d2c8fee6547f731692d5cc11b5eaa243776c139020bfd836194de  StateMobile/Police/AutoTicket/Mesa.json
+64843 49710934d2fef0ad62325731deab217e3a63786625a659aec4ee67a6a0b74cf7  StateMobile/Police/AutoTicket/Mirage.json
+9365 e30fd89c7e230551d70f34e34079cd54f0979d6d140c417e1c6be3a890dc948c  StateMobile/Police/AutoTicket/Page.json
+14122 84c2cda1aca2b0bb0ce1fddeafcf3fba85323e24be9ea049af28c3a2bae1331d  StateMobile/Police/AutoTicket/Payson.json
+10535 81221082bc3ca6d7481c724f5f04f9407354037e3f2df605084a2ce3e5feb234  StateMobile/Police/AutoTicket/Phoenix.json
+51417 6db34d8f4bd9c3baa2572ab6a4e6e54493da3ddbbb866b7aac439ebfa952ca29  StateMobile/Police/AutoTicket/Prescott.json
+46857 ddf9e1865b4e1f9f8db4b25476b052c5a20d3e0fc6e0674b033111fa516abbea  StateMobile/Police/AutoTicket/QueenCreek.json
+43542 c3e9e6ceb0123049d9bec3711825d13ea219af632ae25587106e92542f4a938d  StateMobile/Police/AutoTicket/RedRock.json
+31498 aa6b022717dad7b652e0d5acf21397dfd496f64fa776f2ba5aa6f330c889cb88  StateMobile/Police/AutoTicket/SaintRose.json
+15268 c05cdd82a42b8de34ee8b623da3900b26c2a77bdd1d78b54a3c76c99c23b57ce  StateMobile/Police/AutoTicket/Scottdale.json
+43444 9f0e0df487cc8367eb1ccf3a7917bec014ff6eb0d283c5ed62226389b78bd2a3  StateMobile/Police/AutoTicket/Sedona.json
+15017 c5c18b5720ff344b789e480e3cd86e9233948563966b4de48893f0b949cfd950  StateMobile/Police/AutoTicket/ShowLow.json
+30365 d3884457c0b9f2ea58cc428f920aec1d70acb2ec7ab9d5c2ccfe23de0b108159  StateMobile/Police/AutoTicket/Space.json
+18900 8a581f6a5d3683664e97ed52b4bd93d7e81c2889deef70412d403002459c594d  StateMobile/Police/AutoTicket/SunCity.json
+113178 8f9c062bc4ab1b8ffda3efcd04890ec110ff919e917fc7768776e44859312aa5  StateMobile/Police/AutoTicket/Surprise.json
+20645 5c75f2168922658ac3f7839207cdee57836e94873c904fb6c0775283d4b89d86  StateMobile/Police/AutoTicket/Tucson.json
+2521 fde5f0cdafdb4bc73eac9e2b8df2b23ff9edc5914f57979acdfb3001778829ee  StateMobile/Police/AutoTicket/VC.json
+26394 524b7ffcbbd8c91d7831114918a4eefb34161182c7bce95e7cae2a60d727737a  StateMobile/Police/AutoTicket/Wednesday.json
+24715 bd10c8fd9877fdf2a53c54864500b4f6c7d82c4e9b7e9a3a2c2f303b32f522a5  StateMobile/Police/AutoTicket/Winslow.json
+54546 1b05660a780f1360f4c89a7b147bf711231ff3dd4781112f80ad2fa9429f4ff9  StateMobile/Police/AutoTicket/Yava.json
+18637 03457ba4477d2c8fee6547f731692d5cc11b5eaa243776c139020bfd836194de  StateMobile/Police/AutoTicket/Yuma.json
+2646 65e67ee63628b98ecebd612113f26aa134a71152d777c9b3d068c17b756d2b99  StateMobile/Police/servers.json
+22357 e3bccca930117c35020ddce7d67800c85ae7760941cf458e7a2d2222db33ec96  StateMobile/Police/tencode.json
+92654 105cbcb94481c44c1bd78b92ad3ed8e1b60e1692cae26310a58e5149568361d7  StateMobile/Sounds/beep.wav
+49908 21527f41a0c58a00473a7de8f88f5b8540739fff1ce4b087640ce093d4b0d85c  StateMobile/Sounds/notification.wav
+33792 94a220f81e5792295279dcf8afad1bf6bd24c690a9952eb538ee35db03ea5182  StateMobile/Sounds/sh-notice-019.mp3
+212324 7b03bf098ea71b702d438af45eeca3c489f24e6d0b89f79b43318f970c8245cf  StateMobile/Sounds/sh-notice-pop.wav
+49319 19523b58b4e30f41b78d805e4c9090d41ff2d8e789fe4e36a6fa48a687b3e68c  StateMobile/Sounds/sh-notice-warning.mp3
+274434 b8fa48e75bafb3531a8b5516505ea5aa96ff88a3fe4480c41eb23f2423560ef2  StateMobile/roleplays-catalog.json
+505624 3ef2bcc6627b0caff46ce4177aebc3a0367c36d65004c95ea56244acc7d97984  lib/MoonMonet/libmoonmonet.so
+1762 e402db4dd6c79580ebcd4e4a1f4d1e44daed18985c6d2dc9a699d1ebee37dc09  lib/android/jar/arzapi.jar
+8990 feb15c652307ee72c3317fff02a65e83b504394aaf1b726013982a2652b4cff5  lib/android/jar/mtg-screenshot.jar
+244124 dfcc306777a594d2815368547dd897e2ac82aff8073e55d9e682569939e49b81  lib/mimgui/trebucbd.ttf
+18778 b366f80695bb62a6f55b6b9cd2760b90366a2796f4249d25e94de6d759bcb5fa  lib/webviews/WebViews.jar
+]=]
 local function startHelper(files)
     local function chunk(path)
         local name=path:match('([^/]+)%.lua$')
@@ -119,7 +310,7 @@ do
 end
 local activeRoleplay
 local fastSettings = {}
-local gui,hall={},{validateSource=(...).validate}
+local gui,hall={},{validateSource=(...).validate,transport=(...).transport,packageIndex=(...).packageIndex}
 local settingsSearch=loadMobileModule("neo_search")
 local smartFormation = loadMobileModuleSafe('neo_formation')
 local neoAutomationModule = loadMobileModuleSafe('neo_automation')
@@ -3542,7 +3733,7 @@ neoSigns=loadMobileModuleSafe('neo_sign')({
 neoPolice=loadMobileModuleSafe('neo_police')({
     setting=function()return setting end,u8=u8,now=runtimeTime,server=formationServer,save=queueSettingsSave,
     extend=loadMobileModuleSafe('neo_police26'),native=neoNative,
-    packageHashes=function()return resources.read(dir..'/SHA256SUMS.txt',128*1024)end,
+    packageHashes=function()return hall.packageIndex end,
     draft=function(target,line)
         lua_thread.create(function()
             wait(0)
@@ -15752,7 +15943,6 @@ function asyncHttpRequest(url, resolve, reject)
 end
 
 hall.updater=(function()
-    local root='https://raw.githubusercontent.com/kysteno4ek/StateHelper-Mobile/'
     local limit=12*1024*1024
     local status='Ожидание проверки'
     local nextCheck,busy,offer,pending,lastNotice,installed=0,false
@@ -15778,69 +15968,12 @@ hall.updater=(function()
     local function hex(s,n)
         return type(s)=='string' and #s==n and s:match('^[0-9a-f]+$')
     end
-    -- Android certificate filenames can use a different hash from LuaSec's OpenSSL.
-    local function systemBundle(ca)
-        if not hasLfs then return end
-        local pem={}
-        for file in lfs.dir(ca) do
-            if file:match('^%x+%.%d+$') then
-                local s=resources.read(ca..'/'..file,65536)
-                local cert=s and s:match('%-%-%-%-%-BEGIN CERTIFICATE%-%-%-%-%-[%w+/=%s]+%-%-%-%-%-END CERTIFICATE%-%-%-%-%-')
-                if cert then pem[#pem+1]=cert end
-            end
-        end
-        local path=dir..'/StateMobile/.update-ca.pem'
-        if #pem>0 and neo.write(path,table.concat(pem,'\n')..'\n') then return path end
-    end
     local function download(path,max,progress)
-        local http=require 'copas.http'
-        local ca
-        for _,p in ipairs({'/apex/com.android.conscrypt/cacerts','/system/etc/security/cacerts'}) do
-            if doesDirectoryExist(p) then ca=p;break end
-        end
-        local built,bundle=pcall(systemBundle,assert(ca))
-        if not built then bundle=nil end
-        local parts,total,verified={},0,false
-        local request={url=root..path,method='GET',redirect=false,
-            timeout={connect=8,send=8,receive=25},
-            headers={['accept-encoding']='identity',['cache-control']='no-cache'},
-            sslparams={wrap={verify='peer',capath=ca,cafile=bundle,protocol='any',
-                options={'all','no_sslv2','no_sslv3','no_tlsv1','no_tlsv1_1'}}},
-            sink=function(chunk,err)
-                if err then return nil,err end
-                if chunk then
-                    total=total+#chunk
-                    if total>max then return nil,'size' end
-                    parts[#parts+1]=chunk
-                    if progress then percent=math.floor(total*100/max) end
-                end
-                return 1
-            end}
-        local create=http.getcreatefunc(request)
-        request.create=function(r)
-            local conn=create(r)
-            local connect=conn.connect
-            conn.connect=function(self,...)
-                local ok,err=connect(self,...)
-                if not ok then return nil,err end
-                local cert=self.socket:getpeercertificate()
-                local san=cert and cert:extensions()['2.5.29.17']
-                for _,name in ipairs(san and san.dNSName or {}) do
-                    if name:lower()=='raw.githubusercontent.com' or name:lower()=='*.githubusercontent.com' then
-                        verified=true
-                        return ok
-                    end
-                end
-                self:close()
-                return nil,'certificate host'
-            end
-            return conn
-        end
-        local success,ok,code=pcall(http.request,request)
-        if bundle then os.remove(bundle) end
-        assert(success)
-        assert(ok and tonumber(code)==200 and verified and total<=max)
-        return table.concat(parts)
+        local get,close=hall.transport(dir,resources,neo,hasLfs,lfs,doesDirectoryExist)
+        local ok,data=pcall(get,path,max,progress and function(n,size) percent=math.floor(n*100/size) end)
+        close()
+        if not ok then error(data) end
+        return data
     end
     local function fail(reason,silent)
         busy=false;pending=nil;status=reason;failed=true;percent=nil;nextCheck=os.time()+1800
@@ -18154,7 +18287,7 @@ mobileToastFrame.HideCursor=true
         local body=data:sub(start+1,stop-1):gsub('[\194-\244][\128-\191]+',cp)
         assert(compile(body,'@mobile-update/main'))
     end
-    return fn({chunk=chunk,load=loadModule,validate=validate})
+    return fn({chunk=chunk,load=loadModule,validate=validate,transport=newTransport,packageIndex=resourceIndex})
 end
 
 -- State Mobile modules
@@ -77529,4 +77662,165 @@ return widgets
     table.insert(loaders,bundledLoader)
 end
 installLibraries()
+
+-- Resource checks must run before mimgui initializes fonts or Android loads libraries.
+local function bootstrap()
+    local dir=getWorkingDirectory()
+    local revision='3dfb45b1499b750197d8fb9cdcec1ba6b9f6bebf/'
+    local hasLfs,lfs=pcall(require,'lfs')
+    local function directory(path)
+        if hasLfs then return lfs.attributes(path,'mode')=='directory' end
+        return doesDirectoryExist(path)
+    end
+    local function present(path)
+        local f,_,errno=io.open(path,'rb')
+        if f then f:close();return true end
+        if errno==2 then return false end
+        return nil
+    end
+    local function scan()
+        local queue={}
+        for size,hash,name in resourceIndex:gmatch('(%d+) (%x+)  ([^\n]+)') do
+            if not present(dir..'/'..name) then
+                queue[#queue+1]={name=name,hash=hash,size=tonumber(size)}
+            end
+        end
+        return queue
+    end
+    local queue=scan()
+    if #queue==0 then return false end
+    local function parents(path)
+        local folder=dir
+        for part in path:gmatch('([^/]+)/') do
+            folder=folder..'/'..part
+            if not directory(folder) then
+                if hasLfs then lfs.mkdir(folder) else createDirectory(folder) end
+                assert(directory(folder),'Cannot create '..folder)
+            end
+        end
+    end
+    local function save(item,data)
+        assert(#data==item.size,'Size mismatch')
+        local hash=require('sha256').new()
+        for i=1,#data,16384 do
+            hash:update(data:sub(i,i+16383))
+            if i%65536==1 then wait(0) end
+        end
+        assert(hash:final()==item.hash,'SHA-256 mismatch')
+        parents(item.name)
+        local dest=dir..'/'..item.name
+        local temp=dest..'.sh-install.part'
+        if present(dest) then return end
+        assert(present(dest)==false,'Cannot access '..dest)
+        local function stage()
+            local file=assert(io.open(temp,'wb'))
+            local written=file:write(data)
+            local closed=file:close()
+            assert(written and closed,'Incomplete file')
+            local check=assert(io.open(temp,'rb'))
+            local actual=check:read(item.size+1)
+            check:close()
+            assert(actual==data,'Read-back mismatch')
+            local exists=present(dest)
+            if exists then os.remove(temp);return end
+            assert(exists==false,'Cannot check destination')
+            assert(os.rename(temp,dest))
+        end
+        local ok,reason=pcall(stage)
+        if not ok then os.remove(temp);error(reason) end
+    end
+    local function say(msg)
+        print('[StateHelper] '..msg)
+        if type(sampAddChatMessage)=='function' then
+            local ok,encoding=pcall(require,'encoding')
+            if ok then
+                local converted,text=pcall(function()return encoding.UTF8:decode(msg,'CP1251')end)
+                if converted then pcall(sampAddChatMessage,'[SH] {FFFFFF}'..text,0x55A9FF) end
+            end
+        end
+    end
+    local function batch(get,items)
+        local copas=require('copas')
+        local done=0
+        for _,item in ipairs(items) do
+            copas.addthread(function()
+                local ok,result=pcall(get,revision..item.name:gsub(' ','%%20'),item.size)
+                item.ok,item.result=ok,result
+                done=done+1
+            end)
+        end
+        local endTime=os.time()+70
+        while done<#items do
+            assert(os.time()<endTime,'Request timeout')
+            copas.step(0)
+            wait(0)
+        end
+    end
+    local function run(get)
+        parents('StateMobile/placeholder')
+        local count,previous=0,-1
+        for i=1,#queue,3 do
+            local pending={}
+            for j=i,math.min(i+2,#queue) do pending[#pending+1]=queue[j] end
+            for pass=1,3 do
+                batch(get,pending)
+                local retry={}
+                for _,item in ipairs(pending) do
+                    local ok,why=item.ok,item.result
+                    if ok then ok,why=pcall(save,item,item.result) end
+                    item.result=nil
+                    if ok then count=count+1
+                    else
+                        print('[StateHelper] '..item.name..': '..tostring(why))
+                        retry[#retry+1]=item
+                    end
+                end
+                if #retry==0 then break end
+                if pass==3 then error('Cannot install '..retry[1].name) end
+                pending=retry
+                wait(1000*pass)
+            end
+            local progress=math.floor(count*10/#queue)
+            if progress>previous then
+                previous=progress
+                say('Загрузка ресурсов: '..count..' / '..#queue)
+            end
+            wait(0)
+        end
+        assert(#scan()==0,'Resource check failed')
+    end
+    function main()
+        if type(isSampAvailable)=='function' then
+            repeat wait(250) until isSampAvailable()
+        end
+        local retry=false
+        local registered=false
+        while true do
+            say('Проверка State Helper. Требуется файлов: '..#queue)
+            local get,close=newTransport(dir,files.neo_resources(),files.neo_features(),hasLfs,lfs,directory)
+            local ok,reason=pcall(run,get)
+            close()
+            if ok then
+                say('Ресурсы готовы. Перезапускаю State Helper.')
+                if registered and sampUnregisterChatCommand then pcall(sampUnregisterChatCommand,'shrepair') end
+                wait(500)
+                local loaded,result=pcall(function()return thisScript():reload()end)
+                if not loaded or result==false then say('Для запуска State Helper перезапустите игру.') end
+                return
+            end
+            print('[StateHelper] '..tostring(reason))
+            if not registered and sampRegisterChatCommand then
+                local success,value=pcall(sampRegisterChatCommand,'shrepair',function()retry=true end)
+                registered=success and value~=false
+            end
+            say('Загрузка прервана. Проверьте подключение и свободное место.')
+            if registered then say('Для повтора введите /shrepair.') else say('Для повтора перезапустите игру.') end
+            repeat wait(500) until retry
+            retry=false
+            queue=scan()
+        end
+    end
+    return true
+end
+if bootstrap() then return end
 return startHelper(files)
