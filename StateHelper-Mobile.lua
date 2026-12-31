@@ -3,7 +3,7 @@ script_name('State Mobile')
 local author = script_author or script_authors
 author('Kane')
 script_description('Script for employees of state organizations on the Arizona Role Playing Mobile')
-script_version('3.1-neo.39')
+script_version('3.1-neo.40')
 script_properties('work-in-pause')
 
 -- State Mobile / NeoMLoader
@@ -16088,7 +16088,7 @@ end
 hall.updater=(function()
     local limit=12*1024*1024
     local status='Проверка обновлений ещё не выполнена.'
-    local nextCheck,busy,offer,pending,lastNotice,installed=nil,false
+    local nextCheck,busy,offer,lastNotice,installed=nil,false
     local failed,percent,current
     local muted=imgui.ImVec4(.45,.45,.45,1)
     local function description(m)
@@ -16119,7 +16119,7 @@ hall.updater=(function()
         return data
     end
     local function fail(reason,silent)
-        busy=false;pending=nil;status=reason;failed=true;percent=nil;nextCheck=os.time()+1800
+        busy=false;status=reason;failed=true;percent=nil;nextCheck=os.time()+1800
         if not silent then hall.notify('{FF5345}[SH] '..reason,4000,nil,true) end
     end
     local function fetch(path,max,progress,silent,done)
@@ -16147,17 +16147,6 @@ hall.updater=(function()
         end)
         if not ok then fail('Не удалось запустить проверку',silent) end
     end
-    local function blocked(auto)
-        local p,air=hall.profiles,hall.broadcast
-        return setting.first_start or run_sob or smartFormation.job or smartFormation.fetching or neo.roleplayBusy()
-            or (p and (p.locked or p.loading)) or setting.mobile_profile_pending or script_ac.resetting
-            or scene_active or (members_wait and members_wait.members)
-            or (neoChat and (#neoChat.queue>0 or neoChat.documentDialog))
-            or (air and (air.run or air.live or air.pausedRun))
-            or actions_set.pending or actions_set.leaving or neoTimers.moving or (hall.marker and hall.marker.moving)
-            or sampIsDialogActive() or neoNative.flag('sampIsChatInputActive')
-            or (auto and windows.main[0])
-    end
     local function replace(path,old,data)
         local base=path..'.pre-update-'..os.date('%Y%m%d-%H%M%S')
         local dest,i=base..'.bak',1
@@ -16181,12 +16170,6 @@ hall.updater=(function()
     local function install(auto)
         if busy or not offer or installed then return end
         failed=false;percent=nil
-        if blocked(auto) then
-            pending=auto and 'auto' or 'manual'
-            status='Установка после завершения действий'
-            return
-        end
-        pending=nil
         local m=offer
         status='Загрузка обновления';percent=0
         fetch(m.artifact_commit..'/StateHelper-Mobile.lua',m.size_bytes,true,false,function(data)
@@ -16200,11 +16183,6 @@ hall.updater=(function()
             assert(hash:final()==m.sha256)
             hall.validateSource(data,m.version)
             if auto and not setting.auto_update then busy=false;status='Доступна версия '..m.version;return end
-            if blocked(auto) then
-                busy=false;pending=auto and 'auto' or 'manual'
-                status='Установка после завершения действий'
-                return
-            end
             local path=scr.path
             local old=assert(resources.read(path,limit))
             assert(old:find("script_version('"..scr.version.."')",1,true))
@@ -16215,17 +16193,15 @@ hall.updater=(function()
             status='Установлено '..m.version..'. Перезапустите игру.'
             hall.notify('{55CC77}[SH] Установлена версия '..m.version,3500,nil,true)
             wait(800)
-            if not blocked(auto) then
-                local ok,result=pcall(function() return scr:reload() end)
-                if not ok or result==false then
-                    status='Файл установлен. Перезапустите игру.'
-                    hall.notify(status,4500,'warning')
-                end
+            local ok,result=pcall(function() return scr:reload() end)
+            if not ok or result==false then
+                status='Файл установлен. Перезапустите игру.'
+                hall.notify(status,4500,'warning')
             end
         end)
     end
     local function check(silent)
-        if busy or installed or pending then return end
+        if busy or installed then return end
         nextCheck=os.time()+1800
         failed=false;current=false;percent=nil;offer=nil;status='Проверка обновлений'
         fetch('main/update.json?t='..os.time(),65536,false,silent,function(data)
@@ -16246,10 +16222,7 @@ hall.updater=(function()
     end
     local function tick()
         if not uiReady or busy or installed or setting.first_start then return end
-        if pending then
-            if pending=='auto' and not setting.auto_update then pending=nil;status='Доступна версия '..offer.version
-            elseif not blocked(pending=='auto') then install(pending=='auto') end
-        elseif not nextCheck then nextCheck=os.time()+10
+        if not nextCheck then nextCheck=os.time()+10
         elseif os.time()>=nextCheck then check(true) end
     end
     local function draw()
@@ -16284,7 +16257,7 @@ hall.updater=(function()
         gui.Text(80,123,'State Mobile '..offer.version,font[3])
         gui.Text(80,141,math.ceil(offer.size_bytes/1024)..' кб.',font[3])
         gui.DrawLine({16,173},{602,173},cl.line)
-        if failed or pending then
+        if failed then
             gui.pcText(180,141,u8(status),font[3],nil,409,1)
         end
         local child='##SHRelease'..offer.version
@@ -16311,14 +16284,12 @@ hall.updater=(function()
             gui.Draw({16,327},{586,27},cl.tab,5,15)
             if percent and percent>0 then gui.Draw({16,327},{586*percent/100,27},cl.def,5,15) end
             center(percent and ('Загрузка обновления: '..percent..'%') or status,333,false)
-        elseif pending or failed then
-            if pending then
-                if gui.Button(u8'Отложить',{16,327},{586,27}) then pending=nil;status='Доступна версия '..offer.version end
-            elseif gui.Button(u8'Повторить установку',{16,327},{586,27}) then install(false) end
+        elseif failed then
+            if gui.Button(u8'Повторить установку',{16,327},{586,27}) then install(false) end
         elseif gui.Button(u8'Установить',{16,327},{586,27}) then install(false) end
         imgui.SetCursorPos(imgui.ImVec2(16,354));imgui.Dummy(imgui.ImVec2(1,4))
     end
-    return {busy=function()return busy or installed or pending end,tick=tick,draw=draw,check=check,install=install}
+    return {busy=function()return busy or installed end,tick=tick,draw=draw,check=check,install=install}
 end)()
 
 asyncSefonHttpRequest=function(url,headers,done)
