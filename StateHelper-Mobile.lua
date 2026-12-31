@@ -3,7 +3,7 @@ script_name('State Mobile')
 local author = script_author or script_authors
 author('Kane')
 script_description('Script for employees of state organizations on the Arizona Role Playing Mobile')
-script_version('3.1-neo.40')
+script_version('3.1-neo.41')
 script_properties('work-in-pause')
 
 -- State Mobile / NeoMLoader
@@ -4200,13 +4200,8 @@ do
     end
     function hall.mobileOptions()
         gui.Text(26,276,'На телефоне',bold_font[1])
-        if gui.Button(u8'Масштаб интерфейса##neoScaleSettings',{16,306},{289,38}) then openNeoSettings(23) end
-        if gui.Button(u8'Отыгровки##catalog',{312,306},{289,38}) then openNeoSettings(25) end
-        if gui.Button(u8'Календарь напоминаний##legacy',{16,351},{289,38}) then
-            neoTimers.select('legacy');tab,name_tab='reminder',neoTimers.title
-        end
-        if gui.Button(u8'Настройки браузера##web',{312,351},{289,38}) then openNeoSettings(24) end
-        local toolY=408
+        if gui.Button(u8'Масштаб интерфейса##neoScaleSettings',{16,306},{586,38}) then openNeoSettings(23) end
+        local toolY=363
         gui.DrawBox({16,toolY},{586,37},cl.tab,cl.line,7,15)
         gui.fit(26,toolY+10,380,'Определить должность из /stats')
         local pending=hall.statsUntil and runtimeTime()<hall.statsUntil
@@ -4794,8 +4789,7 @@ function hall.settings()
                 end
             end
             new_draw(945,35)
-            gui.Text(26,954,'Размер и положение текста',font[3])
-        imgui.hudControl('members',327,950)
+            gui.Text(26,954,'Положение текста',font[3])
             if gui.Button(u8'Изменить...##MembersPos',{491,950},{99,25}) then
                 local d=rawImgui.GetIO().DisplaySize
                 local p=setting.mb.pos or {}
@@ -13521,14 +13515,20 @@ local function fastProject(x, y, z)
 end
 
 local function fastPedById(id)
-    local fn = sampGetCharHandleBySampPlayerId or sampGetCharHandleByPlayerId
-    local ok, ped = gameCallFast(fn, id)
+    local ok,ped=gameCallFast(sampGetCharHandleBySampPlayerId,id)
+    if not ok or ok==0 then ok,ped=gameCallFast(sampGetCharHandleByPlayerId,id) end
+    if type(ok)=='cdata' then ok=tonumber(ok) end
+    if type(ped)=='cdata' then ped=tonumber(ped) end
+    if type(ped)=='number' and ped<=0 then return end
     if (ok == true or ok == 1) and type(ped) == 'number' and ped ~= 0 then return ped end
     if ped == nil and type(ok) == 'number' and ok > 0 then return ok end
 end
 
 local function fastIdByPed(ped)
+    if ped==nil or ped==false or ped==0 then return end
     local ok, id = gameCallFast(sampGetPlayerIdByCharHandle, ped)
+    if type(ok)=='cdata' then ok=tonumber(ok) end
+    if type(id)=='cdata' then id=tonumber(id) end
     if (ok == true or ok == 1) and type(id) == 'number' and id >= 0 then return id end
     if id == nil and type(ok) == 'number' and ok >= 0 then return ok end
 end
@@ -13537,9 +13537,17 @@ local function fastCoords(fn, handle)
     if handle == nil or handle == false then return end
     local ok, a, b, c, d = pcall(fn, handle)
     if not ok then return end
-    if type(a) == 'table' then a, b, c = a.x or a[1], a.y or a[2], a.z or a[3]
-    elseif a == true or (a == 1 and d ~= nil) then a, b, c = b, c, d end
-    if type(a) == 'number' and type(b) == 'number' and type(c) == 'number' then return a, b, c end
+    if a==false then return end
+    if a==true or (a==1 and (d~=nil or type(b)=='table')) then a,b,c=b,c,d end
+    if type(a)=='table' then a,b,c=a.x or a[1],a.y or a[2],a.z or a[3]
+    elseif type(a)=='cdata' and not tonumber(a) then
+        local v=a
+        local good,x,y,z=pcall(function() return v.x,v.y,v.z end)
+        if not good then return end
+        a,b,c=x,y,z
+    end
+    a,b,c=tonumber(a),tonumber(b),tonumber(c)
+    if a and b and c and math.abs(a)<math.huge and math.abs(b)<math.huge and math.abs(c)<math.huge then return a,b,c end
 end
 
 local function fastPickPlayer(tap, display, scaleX, scaleY)
@@ -13553,7 +13561,7 @@ local function fastPickPlayer(tap, display, scaleX, scaleY)
     local stats = {chars = 0, identified = 0, streamed = 0, coords = 0, far = 0, projected = 0}
     local candidates, alternate, seen = {}, {}, {}
     local function addCandidate(ped, id)
-        if not ped or ped == player or id == nil or seen[id] or (my and my.id == id) then return end
+        if not ped or ped == player or id == nil or id<0 or id>4095 or seen[id] or (my and my.id == id) then return end
         seen[id] = true
         stats.identified = stats.identified + 1
         local x, y, z = fastCoords(getCharCoordinates, ped)
@@ -13572,7 +13580,7 @@ local function fastPickPlayer(tap, display, scaleX, scaleY)
         end
         if math.abs(footY - headY) <= 3 then return end
         stats.projected = stats.projected + 1
-        local nick = gameCallFast(sampGetPlayerNickname, id)
+        local nick = fastSettings.nickname(id)
         if type(nick) ~= 'string' or nick == '' then return end
         local cx, top, bottom = (headX + footX) / 2, math.min(headY, footY), math.max(headY, footY)
         candidates[#candidates + 1] = {x = cx, top = top, bottom = bottom, distance = math.sqrt(distance),
@@ -13621,43 +13629,72 @@ local function fastPickPlayer(tap, display, scaleX, scaleY)
     return target, summary
 end
 
-function fastSettings.distance(id,ped)
+function fastSettings.nickname(id)
+    local a,b=gameCallFast(_G.sampGetPlayerNickname or sampGetPlayerNickname,id)
+    if a==true or a==1 then a=b end
+    if type(a)=='string' and a~='' then return a end
+end
+function fastSettings.position(id,ped)
+    local x,y,z=fastCoords(getCharCoordinates,ped)
+    if not x then x,y,z=fastCoords(sampGetPlayerPosition,id) end
+    if not x then x,y,z=fastCoords(sampGetPlayerPos,id) end
+    return x,y,z
+end
+function fastSettings.localPlayer()
     local player=PLAYER_PED
     if not player or player==0 then player=playerPed end
-    if ped==player or (my and id==my.id) then return end
-    local x,y,z=fastCoords(getCharCoordinates,player)
-    local a,b,c=fastCoords(getCharCoordinates,ped)
-    local pos=sampGetPlayerPosition or sampGetPlayerPos
-    if not x then x,y,z=fastCoords(pos,fastIdByPed(player) or (my and my.id) or gameCallFast(sampGetLocalPlayerId)) end
-    if not a then a,b,c=fastCoords(pos,id) end
+    local id=fastIdByPed(player) or tonumber((gameCallFast(sampGetLocalPlayerId))) or (my and tonumber(my.id))
+    return player,id
+end
+function fastSettings.distance(id,ped)
+    local player,me=fastSettings.localPlayer()
+    if (ped and ped==player) or id==me then return end
+    local x,y,z=fastSettings.position(me,player)
+    local a,b,c=fastSettings.position(id,ped)
     if x and a then return math.sqrt((x-a)^2+(y-b)^2+(z-c)^2) end
 end
+function fastSettings.ready()
+    if not neoNative.connected() and not (gameFlag(isSampAvailable) and gameFlag(sampIsLocalPlayerSpawned)) then return false end
+    if neoNative.has('sampIsLocalPlayerSpawned') and not neoNative.flag('sampIsLocalPlayerSpawned') then return false end
+    return true
+end
 local function fastStillSelected(t)
-    if not t or t.org~=setting.org or t.server~=neoNative.serverKey() or not neoNative.connected()
-        or (neoNative.has('sampIsLocalPlayerSpawned') and not neoNative.flag('sampIsLocalPlayerSpawned')) then return false end
+    if not t or t.org~=setting.org or t.server~=neoNative.serverKey() or not fastSettings.ready() then return false end
     if t.id==-1 then return true end
     if neoNative.has('sampIsPlayerConnected') and not neoNative.flag('sampIsPlayerConnected',t.id) then return false end
-    return gameCallFast(sampGetPlayerNickname,t.id)==t.nick
-        and (fastIdByPed(t.ped)==t.id or fastPedById(t.id)==t.ped)
-        and (fastSettings.distance(t.id,t.ped) or math.huge)<=15
+    if not t.nick or fastSettings.nickname(t.id)~=t.nick then return false end
+    if t.ped and fastIdByPed(t.ped)~=t.id and fastPedById(t.id)~=t.ped then return false end
+    return (fastSettings.distance(t.id,t.ped) or math.huge)<=15
 end
 function fastSettings.nearby()
     local rows,seen={},{}
+    if not fastSettings.ready() then return rows end
+    local player,me=fastSettings.localPlayer()
+    local x,y,z=fastSettings.position(me,player)
+    if not x then return rows end
+    local server=neoNative.serverKey()
     local function add(ped,id)
-        if not ped or not id or seen[id] then return end
+        if not id or id<0 or id>4095 or seen[id] or id==me or (ped and ped==player) then return end
+        if neoNative.has('sampIsPlayerConnected') and not neoNative.flag('sampIsPlayerConnected',id) then return end
+        local a,b,c=fastSettings.position(id,ped)
+        if not a then return end
+        local d=math.sqrt((x-a)^2+(y-b)^2+(z-c)^2)
+        if not (d<=15) then return end
+        local nick=fastSettings.nickname(id)
+        if not nick then return end
         seen[id]=true
-        local d=fastSettings.distance(id,ped)
-        if not d or d>15 then return end
-        local nick=gameCallFast(sampGetPlayerNickname,id)
-        if type(nick)~='string' or nick=='' then return end
-        local t={id=id,ped=ped,nick=nick,distance=d,org=setting.org,server=neoNative.serverKey()}
-        if fastStillSelected(t) then rows[#rows+1]=t end
+        rows[#rows+1]={id=id,ped=ped,nick=nick,distance=d,org=setting.org,server=server}
     end
     local chars=gameCallFast(getAllChars)
     if type(chars)=='table' then for _,ped in pairs(chars) do add(ped,fastIdByPed(ped)) end end
-    if #rows==0 then
-        local n=tonumber(gameCallFast(sampGetMaxPlayerId,false)) or 1003
-        for id=0,math.min(n>0 and n or 1003,4095) do add(fastPedById(id),id) end
+    if #rows==0 or sampGetPlayerPosition or sampGetPlayerPos then
+        local n=tonumber((gameCallFast(sampGetMaxPlayerId,false))) or tonumber((gameCallFast(sampGetMaxPlayerId))) or 1003
+        for id=0,math.min(n>0 and n or 1003,4095) do
+            if id~=me and not seen[id] then
+                local ped=fastPedById(id)
+                if ped or sampGetPlayerPosition or sampGetPlayerPos then add(ped,id) end
+            end
+        end
     end
     table.sort(rows,function(a,b) return a.distance<b.distance or a.distance==b.distance and a.id<b.id end)
     return rows
@@ -13688,12 +13725,12 @@ local function fastCommand(entry)
 end
 
 local function fastSelectAction(entry, target)
-    target=target or {id=-1,org=setting.org,server=neoNative.serverKey()}
-    if not fastStillSelected(target) then return false end
+    if target and not fastStillSelected(target) then return false end
+    if not target and not (gameFlag(isSampAvailable) or neoNative.connected()) then return false end
     local name, row, blocked = fastCommand(entry)
     if not name or blocked then return false end
     local withId = entry.id or entry.with_id
-    local player=target.id>=0 and tostring(target.id) or ''
+    local player=target and target.id>=0 and tostring(target.id) or ''
     local line='/'..name..(withId and ' '..player or '')
     local send=(entry.send or entry.send_now) and (not withId or player~='')
     if not row then
@@ -13707,6 +13744,14 @@ local function fastSelectAction(entry, target)
         end
     end
     if row and send then
+        if not target then
+            for _,act in ipairs(row.act or {}) do
+                if tostring(act[2]):find('{target}',1,true) then
+                    hall.notify('[SH] Сначала выберите игрока.',2500)
+                    return true
+                end
+            end
+        end
         cmd_start(withId and player or '', tostring(row.UID)..row.cmd,nil,target)
         return true
     end
@@ -13950,7 +13995,7 @@ win.fast = imgui.OnFrame(
         local pointer = imgui.GetMousePos()
         local hit = slotAt(pointer.x,pointer.y)
         imgui.SetCursorPos(imgui.ImVec2(0,0))
-        imgui.InvisibleButton('##neoWheelTap', box)
+        local clicked=imgui.InvisibleButton('##neoWheelTap', box)
         if imgui.IsMouseClicked(0) then menu.press = hit end
         local released = imgui.IsMouseReleased(0)
         local selectedSlot
@@ -13967,11 +14012,14 @@ win.fast = imgui.OnFrame(
                 print(('[SM] Fast wheel raw=%.0f,%.0f mapped=%.0f,%.0f center=%.0f,%.0f scale=%.3f slot=%s'):format(
                     tap.x,tap.y,px,py,cx,cy,scale,tostring(selectedSlot)))
             end
-        elseif released and menu.press ~= nil and hit == menu.press then
-            selectedSlot = hit
+        elseif released and menu.press~=nil and (hit==menu.press or (not hit and pointer.x<0)) then
+            selectedSlot=menu.press
+        elseif clicked and (menu.press==nil or hit==menu.press) then
+            selectedSlot=hit
         end
         if released then menu.press = nil end
-        if menu.closing then selectedSlot=nil end
+        if menu.closing or (menu.lastTap and fastInput.time-menu.lastTap<.11) then selectedSlot=nil end
+        if selectedSlot~=nil then menu.lastTap=fastInput.time;menu.press=nil end
         local activeSlot = selectedSlot or (imgui.IsMouseDown(0) and hit or nil)
 
         local dl = imgui.GetWindowDrawList()
@@ -14108,10 +14156,23 @@ win.fast = imgui.OnFrame(
                     menu.folders[#menu.folders+1] = entry
                     menu.page = 1
                 menu.pop=.22;menu.hover={};menu.since=fastInput.time
-                elseif fastSelectAction(entry, menu.target) then menu.closing=true end
+                else
+                    menu.closing=true
+                    menu.action=entry
+                end
             end
         end
         imgui.End()
+        if menu.action then
+            local action,target=menu.action,menu.target
+            menu.action=nil
+            windows.fast[0],fastWheel=false,nil
+            lua_thread.create(function()
+                local ok,result=pcall(fastSelectAction,action,target)
+                if not ok then print('[SH fast] '..tostring(result)) end
+                if not ok or not result then hall.notify('[SH] Команда недоступна. Проверьте игрока и права на команду.',3000,'warning') end
+            end)
+        end
     end
 )
 
@@ -15965,7 +16026,7 @@ do
         local flag=tonumber(mb.flag) or 5
         local strong=flag==3 or flag==5 or flag==7 or flag==9 or flag==11 or flag==13
         local face=strong and bold_font[1] or font[3]
-        local k=imgui.hudFactor('members');local size=math.max(10,mb.size*1.35)*k
+        local size=math.max(10,mb.size*1.35)
         local mask=0
         for i=1,10 do if hall.memberRankVisible(i) then mask=mask+2^(i-1) end end
         local h=m.hud
@@ -15980,16 +16041,16 @@ do
         end
         local display=ui.GetIO().DisplaySize
         local dl=windows.main[0] and ui.GetForegroundDrawList() or ui.GetBackgroundDrawList()
-        local step=math.max(math.ceil(size)+2,mb.dist*k)
+        local step=math.max(math.ceil(size)+2,mb.dist)
         local pos=mb.pos or {}
         local x,y=tonumber(pos.x) or display.x-30,tonumber(pos.y) or display.y/3
         if (tonumber(pos.width) or 0)>0 then x=x*display.x/pos.width end
         if (tonumber(pos.height) or 0)>0 then y=y*display.y/pos.height end
         local w=math.min(display.x-12,h.width)
-        local height=math.min(display.y-12,step*#h.rows+9*k+size)
-        local left,top=imgui.dragRect('members_hud',mb.invers and x or x-w,y-step-9*k,w,height,
+        local height=math.min(display.y-12,step*#h.rows+9+size)
+        local left,top=imgui.dragRect('members_hud',mb.invers and x or x-w,y-step-9,w,height,
             windows.main[0] and imgui.sizeSample()~='members' and not neoTimers.moving and not hall.marker.moving,function(nx,ny,d)
-                mb.pos={x=mb.invers and nx or nx+w,y=ny+step+9*k,width=d.x,height=d.y}
+                mb.pos={x=mb.invers and nx or nx+w,y=ny+step+9,width=d.x,height=d.y}
                 queueSettingsSave()
             end,{priority=21,capture=true,tap=function(dx,dy)
                 if imgui.sizeSample()~='members' and dy<=step+5 and (mb.invers and dx<=h.title or not mb.invers and dx>=w-h.title) then
@@ -15998,7 +16059,7 @@ do
             end})
         local tx=mb.invers and left or left+w-h.title
         for _,v in ipairs(h.parts) do paint(dl,h,v,tx+v.offset,top) end
-        local base=top+step+9*k
+        local base=top+step+9
         dl:AddLine(ui.ImVec2(tx,base-4),ui.ImVec2(tx+h.title,base-4),0xFFFFFFFF,1)
         for i,v in ipairs(h.rows) do
             local yy=base+(i-1)*step
@@ -18157,21 +18218,39 @@ function hall.jackFrame(display)
             or mobileKeyboardVisible() then return end
         if hall.jackCar~=car then
             hall.jackCar=car
-            hall.notify('[SH] Машина перевернулась. Нажмите «Домкрат», чтобы отправить /domkrat.',4000,'info')
+            hall.notify('[SH] Машина перевернулась. Нажмите значок домкрата, чтобы отправить /domkrat.',4000,'info')
         end
 
     end
     local now=runtimeTime()
     local remaining=preview and 0 or math.ceil((hall.jackUntil or 0)-now)
     local scale=imgui.getScale()*imgui.hudFactor('jack')
-    imgui.SetNextWindowPos(imgui.ImVec2(math.max(0,display.x-210*scale),math.max(0,display.y-155*scale)),imgui.Cond.Always)
-    imgui.SetNextWindowSize(imgui.ImVec2(190,55))
+    imgui.SetNextWindowPos(imgui.ImVec2(math.max(0,display.x-96*scale),math.max(0,display.y-155*scale)),imgui.Cond.Always)
+    imgui.SetNextWindowSize(imgui.ImVec2(72,64))
     local f=imgui.WindowFlags
-    local flags=f.NoTitleBar+f.NoResize
+    local flags=f.NoDecoration+f.NoMove+f.NoBackground
     if preview then flags=flags+f.NoInputs+f.NoSavedSettings+f.NoFocusOnAppearing end
     imgui.Begin(preview and '##jackPreview' or '##mobileJack',nil,flags)
-    local label=remaining>0 and ('Домкрат ('..remaining..' с)') or 'Домкрат /domkrat'
-    if imgui.Button(u8(label)..'###jackAction',imgui.ImVec2(170,32)) and not preview and remaining<=0 then
+    imgui.SetCursorPos(imgui.ImVec2(2,2))
+    local tapped=imgui.InvisibleButton('##jackAction',imgui.ImVec2(68,60))
+    local down=imgui.IsItemActive()
+    local ink=imgui.ImVec4(1,1,1,remaining>0 and .55 or 1)
+    gui.Draw({2,2},{68,60},down and cl.def or cl.tab,14,15)
+    gui.DrawEmp({2,2},{68,60},cl.def,14,15,2)
+    -- Scissor jack with a short crank and a load saddle.
+    local function bar(x,y,u,v,col,width) gui.DrawLine({x,y},{u,v},col,width) end
+    bar(23,15,43,15,ink,4)
+    bar(33,16,17,31,ink,3)
+    bar(17,31,33,46,ink,3)
+    bar(33,46,49,31,ink,3)
+    bar(49,31,33,16,ink,3)
+    bar(15,31,56,31,ink,2)
+    bar(56,31,56,39,ink,2)
+    bar(55,39,61,39,ink,3)
+    bar(14,48,52,48,ink,4)
+    for _,x in ipairs({17,49}) do gui.DrawCircle({x,31},3.5,down and cl.tab or cl.def) end
+    if remaining>0 then bar(13,55,13+46*math.min(1,remaining/3),55,cl.def,3) end
+    if tapped and not preview and remaining<=0 then
         hall.jackUntil=now+3
         sampSendChat('/domkrat')
         if setting.cef_notif==false then hall.notify('[SH] Команда /domkrat отправлена.',2500,'info') end
