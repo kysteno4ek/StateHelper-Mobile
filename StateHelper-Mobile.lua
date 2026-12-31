@@ -3,7 +3,7 @@ script_name('State Mobile')
 local author = script_author or script_authors
 author('Kane')
 script_description('Script for employees of state organizations on the Arizona Role Playing Mobile')
-script_version('3.1-neo.34')
+script_version('3.1-neo.35')
 script_properties('work-in-pause')
 
 -- State Mobile / NeoMLoader
@@ -164,9 +164,12 @@ local neoHudModule=loadMobileModuleSafe('neo_hud')
 local neoHud
 local neoWorldModule=loadMobileModuleSafe('neo_world')
 local neoWorld
-local formationMembersRequest=false
+
 local pendingReminder, pendingReminderShown
 local neoChat = loadMobileModule('neo_chat')
+neoChat.playerColor=function(id)return neoNative.call('sampGetPlayerColor',id)end
+neoChat.send=sampSendChat
+neoChat.warn=function()sampAddChatMessage('[SM] Очередь чата переполнена. Повторите сообщение позже.',0xFF5345)end
 local neoPolice
 local neoSigns
 local fastTouchDiagnostics
@@ -218,7 +221,7 @@ end
 
 --> Скачивание шрифтов
 secc_load_font = false
-image_version_init = false
+image_version_init = true
 
 -- Use the bundled resources, without downloading or reloading at startup.
 local function checkResFolder()
@@ -311,6 +314,7 @@ local function updateMainMotion()
 end
 
 function open_main()
+    if scene_active then hall.stopScene(true);return end
     if hall.ads and hall.ads.visible() and not hall.ads.cancel() then return end
     if windows.main[0] then
         if imgui.mainMotion and imgui.mainMotion.closing then
@@ -472,11 +476,7 @@ actions_set = {
 	remove_mes = false,
 	remove_rp = false
 }
-nickname_dialog = false
-nickname_dialog2 = false
-nickname_dialog3 = false
-nickname_dialog4 = false
-time_dialog_nickname = 20
+
 popup_open_tags = false
 anim_func = false
 win_x = sx + 4000
@@ -743,7 +743,7 @@ num_give_gov = -1
 num_give_lic = -1
 num_give_lic_term = 0
 time_save = 1
-timer_send = 0
+
 wait_mb = 12
 delay_act_def = 2.5
 wait_book = {0, false}
@@ -757,7 +757,7 @@ dialog_fire = {
 script_ac = {reset = 0, del = 0}
 fire_active = false
 level_fire = 1
-confirm_action_dialog = false
+
 popup_open_tags_call = false
 
 --> Главные настройки
@@ -793,7 +793,8 @@ setting = {
     timers={},
     timer_launch_mode='after',
     payday={enabled=false,minutes=5,last_event=0},
-    roleplay_commands={stop="stop",continue="continue"},
+    roleplay_commands={stop="stop",continue="enter"},
+    roleplayEnterMigrated=false,
     chat_corrector = false,
     color_nick = false,
     replace_ic = true, replace_s = true, replace_c = true, replace_b = true,
@@ -817,17 +818,17 @@ setting = {
 			mcupd = {'20000', '40000', '60000', '80000'}
 		},
 		{
-			auto = {'100000', '160000', '210000'},
-			moto = {'150000', '200000', '240000'},
-			fly = {'500000', '0', '0'},
-			fish = {'200000', '250000', '290000'},
-			swim = {'200000', '250000', '290000'},
-			gun = {'240000', '330000', '405000'},
-			hunt = {'230000', '330000', '390000'},
-			exc = {'230000', '330000', '390000'},
-			taxi = {'500000', '750000', '1000000'},
-			meh = {'500000', '750000', '1000000'},
-            crypto='0', stocks='0'
+			auto = {'200000', '360000', '410000'},
+			moto = {'300000', '350000', '450000'},
+			fly = {'1200000', '0', '0'},
+			fish = {'500000', '550000', '590000'},
+			swim = {'500000', '550000', '590000'},
+			gun = {'1000000', '1090000', '1150000'},
+			hunt = {'1000000', '1100000', '1190000'},
+			exc = {'1100000', '1200000', '1290000'},
+			taxi = {'800000', '1150000', '1250000'},
+			meh = {'800000', '1150000', '1250000'},
+            crypto='30000000', stocks='30000000'
 		},
         {server='',box='',eat='',cloth='',trash='',min=''}
 	},
@@ -852,6 +853,7 @@ setting = {
 		size = 12, 
 		flag = 5, 
 		dist = 21, 
+        max_visible = 10,
 		vis = 70, 
 		color = {title = 0xFFFF8585, default = 0xFFFFFFFF, work = 0xFFFF8C00},
 		pos = {x = sx - 30, y = sy / 3}
@@ -904,6 +906,7 @@ setting = {
 		chat = true,
 		close_doc = true,
 		rp_q = {
+            {name=u8'Вы на собеседование?',rp={u8'Здравствуйте, вы на собеседование?'}},
 			{name = u8'Попросить документы', rp = {u8'Для трудоустройства необходимо предоставить следующий пакет документов:', u8'Паспорт, медицинскую карту и лицензии.', u8'/n Отыгрывая, с использованием команд /me, /do, /todo'}},
 			{name = u8'Рассказать о себе', rp = {u8'Хорошо, расскажите немного о себе.'}},
 			{name = u8'Почему Вы выбрали нас', rp = {u8'Хорошо, скажите, почему Вы выбрали именно нас?'}},
@@ -918,13 +921,13 @@ setting = {
 			{name = u8'Низкий левел', rp = {u8'Извините, но Вы нам не подходите. Ваш возраст проживания в штате слишком мал.', u8'Минимальный возраст проживания в годах должен быть не менее, чем {min_level_sob}'}},
 			{name = u8'Проблемы с законом', rp = {u8'Извините, но Вы нам не подходите. У Вас проблемы с законом.', u8'/n Требуется минимум {min_law_sob} законопослушности.'}},
 			{name = u8'Уже состоит во фракции', rp = {u8'Извините, но Вы нам не подходите.', u8'На данный момент Вы уже работаете в другой организации.', u8'Если хотите к нам, то для начала Вам необходимо уволиться оттуда.'}},
-			{name = u8'Имеет наркозависимость', rp = {u8'Извините, но Вы нам не подходите. У Вас имеется зависимость от укропа.', u8'Вы можете излечиться, попросив об этом врача любой больницы.'}},
+			{name = u8'Имеет укропозависимость', rp = {u8'Извините, но Вы нам не подходите. У Вас имеется зависимость от укропа.', u8'Вы можете излечиться, попросив об этом врача любой больницы.'}},
 			{name = u8'Проблемы с псих. здоровьем', rp = {u8'Извините, но Вы нам не подходите. У Вас проблемы с псих. здоровьем.', u8'Попробуйте получить новую медицинскую карту в любой больнице.'}},
 			{name = u8'Состоит в чёрном списке', rp = {u8'Извините, но Вы нам не подходите. Вы состоите в чёрном списке организации.'}},
 			{name = u8'Нет паспорта', rp = {u8'Для трудоустройства необходимо предоставить паспорт.', u8'Получить его можно в мерии г. Лос-Сантос.', u8'Без него, к сожалению, продолжить мы не сможем. Приходите после его получения.'}},
 			{name = u8'Нет мед. карты', rp = {u8'Для трудоустройства необходима мед. карта с пометкой "Полностью здоров".', u8'Получить её можно в любой больнице.', u8'Без неё, к сожалению, продолжить мы не сможем.'}},
 			{name = u8'Нет лицензий', rp = {u8'Для трудоустройства необходима лицензия на управление автомобилем.', u8'Получить её можно в Центре Лицензирования', u8'Без неё, к сожалению, продолжить мы не сможем. Приходите после её получения.'}},
-			{name = u8'Повестка', rp = {u8'Извините, но я смогу Вас трудоустроить, так как у Вас на руках имеется повестка.', u8'Для трудоустройства необходимо иметь военный билет, либо не иметь повестки.', u8'Приходите после получения военного билета.'}}
+			{name = u8'Повестка', rp = {u8'Извините, но я не смогу Вас трудоустроить, так как у Вас на руках имеется повестка.', u8'Для трудоустройства необходимо иметь военный билет, либо не иметь повестки.', u8'Приходите после получения военного билета.'}}
 		}
 	},
 	reminder = {},
@@ -937,6 +940,7 @@ setting = {
 		date_week = {os.date('%d.%m.%y'), '', '', '', '', '', '', '', '', ''}
 	},
 	tracks = {},
+	music_background = false,
 	mini_player = true,
 	scene = {},
 	visible_fast = 100,
@@ -1016,6 +1020,82 @@ inspectTable(setting)]]
 
 setting.neoFormation = {name = '', first = '', second = '', seconds = '30'}
 
+
+do
+    local old={
+			auto = {'100000', '160000', '210000'},
+			moto = {'150000', '200000', '240000'},
+			fly = {'500000', '0', '0'},
+			fish = {'200000', '250000', '290000'},
+			swim = {'200000', '250000', '290000'},
+			gun = {'240000', '330000', '405000'},
+			hunt = {'230000', '330000', '390000'},
+			exc = {'230000', '330000', '390000'},
+			taxi = {'500000', '750000', '1000000'},
+			meh = {'500000', '750000', '1000000'},
+            crypto='0', stocks='0'
+    }
+    local defaults=neo.copy(setting.price[2])
+    function hall.preparePrices(data)
+        if type(data.price)~='table' then return false end
+        local t=data.price[2] or data.price['2']
+        if type(t)~='table' then return false end
+        local migrate=data.licensePriceVersion==nil
+        local before=migrate and neo.copy(t)
+        local changed=false
+        local function amount(value,prev,fallback)
+            if type(value)=='number' and value>=0 and value%1==0 then value=string.format('%.0f',value) end
+            if migrate and value==prev and prev~=fallback then changed=true;return fallback end
+            if type(value)=='string' then return value end
+            return fallback
+        end
+        for k,def in pairs(defaults) do
+            local val=t[k]
+            if type(def)=='table' then
+                local row=type(val)=='table' and val or {}
+                for i=1,3 do row[i]=amount(row[i] or row[tostring(i)],old[k][i],def[i]);row[tostring(i)]=nil end
+                t[k]=row
+            else
+                if type(val)=='table' then val=val[1] or val['1'] end
+                t[k]=amount(val,old[k],def)
+            end
+        end
+        data.price[2]=t;data.price['2']=nil
+        if changed then data.licensePricesBeforeUpdate=before end
+        if migrate then data.licensePriceVersion=1 end
+        return migrate
+    end
+end
+
+function hall.healPrice()
+    local amount=tostring(setting.price[1].lec or ''):gsub('%D','')
+    if amount~='' then return amount end
+    hall.notify('{ED95A8}[SH] {FFFFFF}Укажите цену лечения в разделе «Ценовая политика».',3000)
+end
+
+
+function hall.sendAutoHeal(id,nick,queued)
+    if setting.org>4 or not nick or nick=='' or not sampIsPlayerConnected(id) or neoNative.nickname(id)~=nick then return end
+    local selected
+    for _,row in ipairs(cmd[1]) do
+        if row.enabled~=false then
+            if row.cmd:lower()=='hl' then selected=row;break end
+            if not selected and row.id_element==3 and row.folder==4 then
+                for _,step in ipairs(row.act or {}) do
+                    if step[1]=='SEND' and tostring(step[2]):match('^/heal%s+{id}') then selected=row;break end
+                end
+            end
+        end
+    end
+    if neo.roleplayBusy(queued) then
+        if not queued then neo.enqueueRoleplay('heal',id,nick) end
+        return
+    end
+    if selected then return cmd_start(tostring(id),tostring(selected.UID)..selected.cmd,queued) end
+    local amount=hall.healPrice()
+    if amount then sampSendChat('/heal '..id..' '..amount) end
+end
+
 cmd = {
 	[1] = {},
 	[2] = {
@@ -1045,7 +1125,7 @@ neoHud=neoHudModule.bind({
 })
 local invalidSettings = {}
 local function saveJson(filename, value, importChanges)
-    if script_ac.resetting then return false end
+    if (hall.profiles and (hall.profiles.locked or hall.profiles.loading)) or script_ac.resetting then return false end
     if invalidSettings[filename] then
         local message='[StateHelper] Save blocked: could not preserve corrupt '..filename
         print(message)
@@ -1176,10 +1256,10 @@ end)
 
 
 -- Explicit command queue: ephemeral, session-bound, default disabled.
--- Only existing user-command and interview entry points enqueue.
+-- Confirmed treatments carry the target nickname to protect against ID reuse.
 neo.roleplayQueue={}
 function neo.clearRoleplayQueue() neo.roleplayQueue={} end
-function neo.enqueueRoleplay(kind,first,second)
+function neo.enqueueRoleplay(kind,first,second,target)
     if setting.queue_commands~=true or nativeDiagOutput then return false end
     local server=neoNative.serverKey()
     if server=='' or not neoNative.connected() then return false end
@@ -1188,7 +1268,7 @@ function neo.enqueueRoleplay(kind,first,second)
         hall.notify('{ED95A8}[SH] {FFFFFF}Очередь заполнена. В ней уже 32 команды.',2500)
         return true
     end
-    neo.roleplayQueue[#neo.roleplayQueue+1]={kind=kind,first=first,second=second,server=server,org=setting.org,owner=my.id,nick=my.nick,time=os.time()}
+    neo.roleplayQueue[#neo.roleplayQueue+1]={kind=kind,first=first,second=second,target=target,server=server,org=setting.org,owner=my.id,nick=my.nick,time=os.time()}
     hall.notify('{ED95A8}[SH] {FFFFFF}Команда в очереди. Позиция: '..#neo.roleplayQueue,2500)
     return true
 end
@@ -1220,8 +1300,10 @@ function neo.roleplayQueueTick()
     if neo.roleplayBusy(true) or not neoNative.dialogKnownClear() then return end
     table.remove(neo.roleplayQueue,1)
     local ok,err=true,nil
-    if job.kind=='command' then ok,err=pcall(cmd_start,job.first,job.second,true)
-    elseif job.kind=='interview' then ok,err=pcall(start_sob_cmd,job.first,true) end
+    if job.kind=='command' then ok,err=pcall(cmd_start,job.first,job.second,true,job.target)
+    elseif job.kind=='heal' then ok,err=pcall(hall.sendAutoHeal,job.first,job.second,true)
+    elseif job.kind=='interview' then ok,err=pcall(start_sob_cmd,job.first,true,job.second) end
+
     if not ok then
         print('[SH Queue] '..tostring(err))
         hall.notify('{ED95A8}[SH] {FFFFFF}Не удалось запустить команду из очереди.',2500)
@@ -1233,6 +1315,7 @@ local function clearRoleplayDialog()
 end
 
 local function stopRoleplay()
+    hall.spawnMenu=nil
     neo.clearRoleplayQueue()
     if neoPolice and neoPolice.cancelArticles then neoPolice.cancelArticles() end
     if neoAfind then neoAfind.clearQueue() end
@@ -1286,7 +1369,8 @@ function neo.seedDefaultRoleplays()
        or org<=8 and 'army' or org==9 and 'fire_department' or org==10 and 'jail' or org<=15 and 'police' or 'smi'
     local catalog=neo.readCatalog(dir..'/StateMobile/roleplays-catalog.json',decodeJson,hasLfs and lfs or nil)
     if not catalog then return {},false end
-    local staged,reserved={}, {'sh','shscale','stop','continue','shfastdebug','shmodules','shdiag','shsmi','shefir','shefire','me','do','todo','time','stats','members'}
+    local staged,reserved={}, {'sh','shscale','stop','shfastdebug','shmodules','shdiag','shsmi','shefir','shefire','me','do','todo','time','stats','members'}
+    for _,name in pairs(setting.roleplay_commands or {}) do if name~='' then reserved[#reserved+1]=name end end
     for _,name in ipairs(setting.command_tabs or {}) do reserved[#reserved+1]=name end
     reserved[#reserved+1]=setting.cmd_open_win
     for _,g in ipairs(catalog) do
@@ -1348,6 +1432,12 @@ function main()
     neoNative.report(print,hook,neoWorld)
     if not neoNative.checkCore() then return end
 	checkResFolder()
+    if doesFileExist(dir..'/StateMobile/profile-switch.pending') then
+        if not hall.profiles.recover() then return end
+        local previous=io.open(scalePath,'r')
+        imgui.setScale(previous and (previous:read('*n') or 100)/100 or 1)
+        if previous then previous:close() end
+    end
 	repeat wait(300) until neoNative.flag('isSampAvailable')
     for _,text in ipairs(moduleMessages) do sampAddChatMessage(text,0xFF5345) end
     moduleMessages={}
@@ -1367,11 +1457,13 @@ function main()
     end)
     sampRegisterChatCommand('stop', stopRoleplay)
     sampRegisterChatCommand('shfastdebug', fastTouchDiagnostics)
+    sampRegisterChatCommand('fast',function() fastSettings.manual() end)
 	register_state_radio_commands()
 	
 	pos_new_memb = lua_thread.create(function() return end)
 	
 	setting = apply_settings('Settings.json', 'настроек', setting)
+    if hall.preparePrices(setting) or hall.pricesMigrated then queueSettingsSave();hall.pricesMigrated=nil end
     -- Keep existing filter choices and custom weapon entries on upgrade.
     do
         for i=1,17 do
@@ -1394,7 +1486,7 @@ function main()
     end
     if neoAppearance then neoAppearance.loadSettings() end
     do
-        if setting.roleplay_commands['continue']=='shnext' then setting.roleplay_commands['continue']='continue' end
+
         local defaults={'settings','cmd','shpora','dep','sob','reminder','stat','music','rp_zona','help','actions'}
         local valid,order={},{}
         for _,id in ipairs(defaults) do valid[id]=true end
@@ -1441,7 +1533,7 @@ function main()
     setting.neoAutomation.unprison=false
     if not setting.first_start then
         local added,seeded=neo.seedDefaultRoleplays()
-        if seeded and not save_cmd() then cmd[1]={} end
+        if seeded and not save_cmd() then cmd[1]={};neo.profileCommandsIncomplete=true end
     end
     smartFormation.cfg(setting)
     if not setting.first_start then
@@ -1478,7 +1570,9 @@ function main()
         end)
     end
     neoPolice.initialize()
-    if setting.sob.icons==nil then setting.sob.icons=false;queueSettingsSave() end
+    if setting.sob.icons==nil then setting.sob.icons=true;queueSettingsSave() end
+    if setting.sob.use_original_color==nil then setting.sob.use_original_color=true;queueSettingsSave() end
+    if setting.sob.hide_doc==nil then setting.sob.hide_doc=true;queueSettingsSave() end
     if not neoNative.flag('sampIsChatCommandDefined','shmodules') then
         local taken=setting.cmd_open_win=='shmodules'
         for _,name in ipairs(setting.command_tabs or {}) do if name=='shmodules' then taken=true end end
@@ -1533,7 +1627,7 @@ function main()
 	if #setting.fast.key ~= 0 then
 		table.insert(all_keys, setting.fast.key)
 	end
-	table.insert(all_keys, setting.act_key[1])
+
 	
 	if #setting.win_key[2] ~= 0 then
 		table.insert(all_keys, setting.win_key[2])
@@ -1551,7 +1645,7 @@ function main()
 				bool_uid_save = true
 			end
 			local name = cmd[1][i].cmd:lower()
-			if name ~= '' and name ~= 'stop' and cmd[1][i].enabled ~= false then
+			if name ~= '' and name ~= 'stop' and name ~= 'fast' and cmd[1][i].enabled ~= false then
                 local registered=cmd[1][i].cmd
                 local identity=tostring(cmd[1][i].UID)..registered
                 sampRegisterChatCommand(registered,function(arg) cmd_start(arg,identity) end)
@@ -1567,22 +1661,7 @@ function main()
 			save_cmd()
 		end
 	end
-	if #setting.shp ~= 0 then
-		for i = 1, #setting.shp do
-            local row=setting.shp[i]
-            if type(row.key)~='table' or type(row.key[2])~='table' then
-                row.key={'',{}};queueSettingsSave()
-            end
-            local registered=row.cmd
-            if type(registered)=='string' and registered~='' then
-                local identity=tostring(row.UID)..registered
-                sampRegisterChatCommand(registered,function(arg) cmd_shpora_open(arg,identity) end)
-            end
-			if #setting.shp[i].key[2] ~= 0 then
-				table.insert(all_keys, setting.shp[i].key[2])
-			end
-		end
-	end
+    hall.initNotes()
 	
 	if setting.cl == 'White' then
 		change_design('White', false)
@@ -1623,16 +1702,12 @@ function main()
 		default = convert_color(setting.mb.color.default),
 		work = convert_color(setting.mb.color.work)
 	}
-	fontes = renderCreateFont('Trebuchet MS', setting.mb.size, setting.mb.flag)
-
-	if setting.mb.func then
-		members_wait.members = true
-		sampSendChat('/members')
-	end
+    if setting.mb.func then wait_mb=0 end
 	update_text_dep()
-	add_cmd_in_all_cmd()
+
     neoAfind.sync()
     neoParity.initialize()
+    add_cmd_in_all_cmd()
     hall.broadcast.initialize()
     if neoWorld.initialize(neoNative.serverKey(),neoNative.connected()) then queueSettingsSave() end
 	
@@ -1663,7 +1738,7 @@ function main()
 			_, targ_id = sampGetPlayerIdByCharHandle(ped_tar)
 		end
 		
-		if setting.auto_cmd_tazer then
+		if setting.org>=16 and setting.org<=18 or not setting.auto_cmd_tazer then bool_tazer=false else
 			local num_weap = getCurrentCharWeapon(playerPed)
 			if num_weap == 3 and not bool_tazer then 
 				sampSendChat('/me сняв дубинку с пояса, взял' .. sex('', 'а') .. ' её в правую руку')
@@ -1674,22 +1749,26 @@ function main()
 			end
 		end
 		
-		if send_chat_rp then
-			local texts_rp_all = {'/me взял' .. sex('', 'а') .. ' документ с рук человека напротив, внимательно его изучил' .. sex('', 'а') .. ', после чего вернул' .. sex('', 'а') .. ' обратно', '/me внимательно рассмотрел' .. sex('', 'а') .. ' документ, который был передан ' .. sex('ему', 'ей') .. ' с рук человека напротив', '/me взял' .. sex('', 'а') .. ' документ с рук человека и осмотрел' .. sex('', 'а') .. ' его с пристальным вниманием', '/me взял' .. sex('', 'а') .. ' документ с рук собеседника и провел' .. sex('', 'а') .. ' по нему взглядом для ознакомления с его содержимым', '/me взял' .. sex('', 'а') .. ' документ и тщательно изучил' .. sex('', 'а') .. ' его, после чего вернул' .. sex('', 'а') .. ' обратно'}
-			local random_index = math.random(1, #texts_rp_all)
-			local text_rp = texts_rp_all[random_index]
-			sampSendChat(text_rp)
-			send_chat_rp = false
-		end
+        if hall.documentPending and runtimeTime()>=hall.documentPending.untilTime then
+            local pending=hall.documentPending
+            hall.documentPending=nil
+            if pending.confirmed and setting.show_dialog_auto and pending.server==neoNative.serverKey()
+                and not sampIsDialogActive() then neoChat.scheduleDocument() end
+        end
+        if neoChat.fallback and runtimeTime()>=neoChat.fallback then
+            neoChat.fallback=nil
+            if setting.auto_cmd_doc and not activeRoleplay and not neoChat.documentDialog then
+                neoChat.lastDocument=runtimeTime();neoChat.lastFallback=true
+                sampSendChat('/me взял'..sex('','а')..' документ с рук человека, внимательно изучил'..sex('','а')..' его и вернул'..sex('','а')..' обратно')
+            end
+        end
 		
 
-		if not isGamePaused() and play.status ~= 'NULL' then
-			control_song_when_finished()
-		elseif isGamePaused() and play.status == 'PLAY' then
-			if get_status_potok_song() == 1 then
-				bass.BASS_ChannelPause(play.stream)
-			end
-		end
+        mus.poll()
+        if play.status~='NULL' then
+            if not isGamePaused() or setting.music_background then control_song_when_finished()
+            elseif play.status=='PLAY' and get_status_potok_song()==1 then bass.BASS_ChannelPause(play.stream) end
+        end
 		
 		if play.status ~= 'NULL' and setting.mini_player then
 			windows.player[0] = true
@@ -1709,7 +1788,7 @@ function main()
 			windows.stat[0] = false
 		end
 		
-		if setting.gun_func then
+		if setting.gun_func and not (setting.org>=16 and setting.org<=18) then
 			local gun_ped = getCurrentCharWeapon(playerPed)
 			
 			for i = 1, #setting.gun do
@@ -2267,35 +2346,37 @@ function gui.ListTableMove(pos_draw, arg_table, arg_num, name_table)
 	imgui.Text(fa.SORT_DOWN)
 	imgui.PopFont()
 	
+    local dept=name_table=='Select Adress Format Departament'
+    local step=dept and 32 or 36
     if imgui.IsPopupOpen(popup) then
         local origin=rawImgui.GetWindowPos()
         local bounds=rawImgui.GetWindowSize()
         local scale=imgui.getEffectiveScale()
         local gap=6*scale
-        local x=math.min(origin.x+bounds.x-gap,origin.x+(pos_draw[1]+20)*scale)
-        local height=math.min(252,#arg_table*36+2)*scale+2*rawImgui.GetStyle().WindowPadding.y
-        local y=origin.y+(pos_draw[2]+24)*scale-rawImgui.GetScrollY()
+        local x=math.min(origin.x+bounds.x-gap,origin.x+(pos_draw[1]+(dept and 14 or 20))*scale)
+        local height=math.min(252,#arg_table*step+2)*scale+2*rawImgui.GetStyle().WindowPadding.y
+        local y=origin.y+(pos_draw[2]+(dept and -10 or 24))*scale-rawImgui.GetScrollY()
         y=math.max(origin.y+gap,math.min(y,origin.y+bounds.y-height-gap))
         imgui.SetNextWindowPos(imgui.ImVec2(x,y),imgui.Cond.Always,imgui.ImVec2(1,0))
     end
 	if imgui.BeginPopup(popup) then
         local width=180
-        for _,label in ipairs(arg_table) do width=math.max(width,imgui.CalcTextSize(label).x+49) end
+        for _,label in ipairs(arg_table) do width=math.max(width,imgui.CalcTextSize(label).x+(dept and 40 or 49)) end
         width=math.min(480,width)
-        local height=math.min(252,#arg_table*36+2)
-        local margin=#arg_table*36>height and 12 or 2
+        local height=math.min(252,#arg_table*step+2)
+        local margin=#arg_table*step>height and 12 or 2
         local chosen
         if imgui.BeginChild('##choices',imgui.ImVec2(width,height),false,imgui.WindowFlags.NoMove) then
             imgui.Scroller('##choiceScroll'..name_table,img_step[1][0],img_duration[1][0],imgui.HoveredFlags.AllowWhenBlockedByActiveItem)
             for m,label in ipairs(arg_table) do
-                local y=(m-1)*36+1
+                local y=(m-1)*step+1
                 imgui.SetCursorPos(imgui.ImVec2(1,y))
-                if imgui.InvisibleButton('##ListTableMoveSelect '..name_table..m,imgui.ImVec2(width-margin,34)) then chosen=m end
+                if imgui.InvisibleButton('##ListTableMoveSelect '..name_table..m,imgui.ImVec2(width-margin,step-2)) then chosen=m end
                 local highlighted=m==arg_num or imgui.IsItemActive() or imgui.IsItemHovered()
                 local ink=highlighted and (cl.onAccent or cl.text) or cl.text
-                if highlighted then gui.Draw({1,y},{width-margin,34},cl.def,5,15) end
-                if m==arg_num then gui.FaText(8,y+10,fa.CHECK,fa_font[2],ink) end
-                gui.centeredText(28,y+9,label,font[3],ink,width-margin-34)
+                if highlighted then gui.Draw({1,y},{width-margin,step-2},cl.def,5,15) end
+                if m==arg_num then gui.FaText(8,y+step/2-8,fa.CHECK,fa_font[2],ink) end
+                gui.centeredText(28,y+step/2-9,label,font[3],ink,width-margin-34)
                 if m==arg_num and imgui.IsWindowAppearing and imgui.IsWindowAppearing() then imgui.SetScrollHereY(.5) end
             end
         end
@@ -2374,7 +2455,7 @@ local function drawSwitch(name, enabled, interactive)
     dl:AddRectFilled(imgui.ImVec2(p.x, middle - track / 2), imgui.ImVec2(p.x + width - 1, middle + track / 2),
         imgui.GetColorU32Vec4(style), track / 2, 15)
     local t=enabled and math.max(.06,phase) or (phase==0 and .06 or math.min(.94,phase))
-    dl:AddCircleFilled(imgui.ImVec2(p.x + 9 + t * (width - 9 * 2.3) + .6, middle), radius, 0xFFFFFFFF,60)
+    dl:AddCircleFilled(imgui.ImVec2(p.x + 9 + t * (width - 9 * 2.3) + .6, middle), radius, imgui.GetColorU32Vec4(imgui.ImVec4(1,1,1,1)),60)
     local label = name:match('^(.-)##') or name
     if label ~= '' then
         imgui.SameLine()
@@ -2587,6 +2668,102 @@ function find_track_link(search_text, page) --> Поиск песни в инт�
     start(oldUrl,neoHitmo.parseOld,site_link)
 end
 
+function mus.coverSize(dat)
+  local function be(o,n)local v=0;for i=o,o+n-1 do local b=dat:byte(i);if not b then return nil end;v=v*256+b end;return v end
+  local function le(o,n)local v=0;for i=o+n-1,o,-1 do local b=dat:byte(i);if not b then return nil end;v=v*256+b end;return v end
+  if dat:sub(1,8)==string.char(137,80,78,71,13,10,26,10)then return be(17,4),be(21,4)
+  elseif dat:sub(1,2)=='BM'then
+   local h=le(23,4);if not h then return end
+   return le(19,4),h>=2147483648 and 4294967296-h or h,le(29,2)==24 and le(31,4)==0 and le(15,4)>=40,le(11,4),h>=2147483648
+  elseif dat:sub(1,2)==string.char(255,216)then
+   local i=3
+   while i+7<#dat do
+    if dat:byte(i)~=255 then break end
+    local mark=dat:byte(i+1);if mark==255 then i=i+1
+    elseif mark==192 or mark==193 or mark==194 or mark==195 then return be(i+7,2),be(i+5,2)
+    else local size=be(i+2,2);if not size or size<2 then break end;i=i+2+size end
+   end
+  end
+ end
+function mus.freeCover()
+    local release=rawImgui.ReleaseTexture or rawImgui.DestroyTexture
+    if mus.cover and release then pcall(release,mus.cover) end
+    mus.cover=nil
+end
+function mus.requestCover(track)
+    mus.coverBytes=nil
+    play.image_label=image_no_label
+    play.status_image=0
+    local station=play.tab=='RECORD' and image_record or play.tab=='RADIO' and image_radio
+    if station and station[play.i] then play.image_label=station[play.i];play.status_image=play.i;return end
+    local url=track and track.image
+    if not url or url=='' then url=track and track.thumb end
+    if type(url)~='string' or url=='' then return end
+    url=url:gsub('^//','https://'):gsub('^http://','https://')
+    if not url:match('^https://[%w%.%-]+/') or #url>2048 then return end
+    local serial=mus.serial
+    asyncHttpRequest(url,function(response)
+        if serial~=mus.serial or play.info~=track then return end
+        local data=response.text
+        if type(data)~='string' or #data>2097152 then return end
+        local w,h=mus.coverSize(data)
+        if w and h and w>0 and h>0 and w<=2048 and h<=2048 then mus.coverBytes=data end
+    end,function()end)
+end
+function mus.applyCover()
+    if mus.cover and mus.cover~=play.image_label then mus.freeCover() end
+    local data=mus.coverBytes
+    if not data then return end
+    mus.coverBytes=nil
+    local ok,tex=pcall(rawImgui.CreateTextureFromMemory,ffi.cast('const unsigned char*',data),#data)
+    if ok and tex and tex~=ffi.NULL then
+        mus.cover=tex;play.image_label=tex;play.status_image=play.i
+    end
+end
+function mus.invalidate()
+    mus.serial=(mus.serial or 0)+1
+    mus.queued=nil;mus.coverBytes=nil;mus.resolving=nil
+    neoSefon.cancelPlayback()
+end
+-- No Lua callbacks on the audio thread. The worker opens a handle only.
+function mus.openWorker(url,alt,flags)
+    local ffi=require 'ffi'
+    ffi.cdef[[unsigned int BASS_StreamCreateURL(const char*,unsigned int,unsigned int,void*,void*);]]
+    local ok,lib=pcall(ffi.load,'libbass.so')
+    if not ok then lib=ffi.C end
+    local h=lib.BASS_StreamCreateURL(url,0,flags,nil,nil)
+    if h==0 and alt then h=lib.BASS_StreamCreateURL(alt,0,flags,nil,nil) end
+    return tonumber(h)
+end
+function mus.poll()
+    local job=mus.opening
+    if job then
+        local state=job.thread:status()
+        if state=='running' or state=='paused' or state=='pending' then return end
+        mus.opening=nil
+        local h=state=='completed' and tonumber((job.thread:get(0))) or nil
+        if job.serial~=mus.serial then
+            if h and h~=0 then pcall(bass.BASS_StreamFree,h) end
+        elseif h then job.finish(h)
+        else mus.worker=false;mus.queued=job end
+    end
+    job=mus.queued
+    if not job then return end
+    mus.queued=nil
+    if mus.worker==nil then
+        local ok,mod=pcall(require,'effil')
+        mus.worker=ok and type(mod)=='table' and type(mod.thread)=='function' and mod or false
+    end
+    if mus.worker then
+        local ok,th=pcall(function()return mus.worker.thread(mus.openWorker)(job.url,job.alt,job.flags)end)
+        if ok and th then job.thread=th;mus.opening=job;return end
+        mus.worker=false
+    end
+    -- Compatibility for loaders that expose BASS but have no native Lua workers.
+    local ok,h=pcall(bass.BASS_StreamCreateURL,job.url,0,job.flags,nil,nil)
+    if ok and job.alt and (tonumber(h) or 0)==0 then ok,h=pcall(bass.BASS_StreamCreateURL,job.alt,0,job.flags,nil,nil) end
+    job.finish(ok and h or 0)
+end
 local function playSongStream(table_track, loop_track, num_i, song_tab, sefonStream)
     local radio = song_tab == 'RECORD' or song_tab == 'RADIO'
     local link = sefonStream or (radio and table_track or (type(table_track) == 'table' and table_track.link))
@@ -2598,12 +2775,10 @@ local function playSongStream(table_track, loop_track, num_i, song_tab, sefonStr
     end
     local flags = BASS_STREAM_AUTOFREE
     if radio or loop_track then flags = flags + BASS_SAMPLE_LOOP end
-    local stream = bass.BASS_StreamCreateURL(link, 0, flags, nil, nil)
-    if sefonStream and (tonumber(stream) or 0)==0 then
-        local withReferer=neoSefonModule.streamWithReferer(sefonStream)
-        if withReferer then stream=bass.BASS_StreamCreateURL(withReferer,0,flags,nil,nil) end
-    end
+    local playlistRows=mus.requestRows
+    mus.queued={serial=mus.serial,url=link,alt=sefonStream and neoSefonModule.streamWithReferer(sefonStream) or nil,flags=flags,finish=function(stream)
     if (tonumber(stream) or 0) == 0 then
+        if play.status=='PLAY' and get_status_potok_song()==0 then set_song_status('STOP') end
         sampAddChatMessage('[SM] Не удалось открыть аудиопоток.', 0xCCCCCC)
         return false
     end
@@ -2618,30 +2793,34 @@ local function playSongStream(table_track, loop_track, num_i, song_tab, sefonStr
 
     play.stream = stream
     play.i, play.tab, play.time, play.status = num_i, song_tab, 0, 'PLAY'
+    play.pos_time=0
     play.info = radio and {} or table_track
     play.len_time = get_track_length(play.info.time)
-    if sefonStream and play.len_time<=0 then
+    if not radio and (play.len_time<=0 or play.len_time==999) then
         local ok,seconds=pcall(function()
             local bytes=bass.BASS_ChannelGetLength(stream,BASS_POS_BYTE)
             return tonumber(bass.BASS_ChannelBytes2Seconds(stream,bytes))
         end)
         play.len_time=ok and seconds and seconds>0 and seconds<math.huge and seconds or 999
     end
-    if radio or not tostring(play.info.image or ''):find('no%-cover%-150') then
-        play.image_label = image_no_label
-        if not radio then play.status_image = num_i end
-    end
+    if song_tab=='PLAYLIST' then mus.playlistQueue=playlistRows end
+    mus.requestCover(play.info)
+    end}
     return true
 end
 
 function play_song(table_track,loop_track,num_i,song_tab)
-    neoSefon.cancelPlayback()
+    mus.invalidate()
     if type(table_track)=='table' and type(table_track.link)=='string' and table_track.link:match('^sefon:%d+$') then
         if not setting.sefon then return false end
-        return neoSefon.resolve(table_track,function(url)
+        mus.resolving=true
+        local accepted=neoSefon.resolve(table_track,function(url)
+            mus.resolving=nil
             if url then playSongStream(table_track,loop_track,num_i,song_tab,url)
-            else sampAddChatMessage('[SM] '..u8:decode(neoSefonModule.failed),0xCCCCCC) end
+            else if play.status=='PLAY' and get_status_potok_song()==0 then set_song_status('STOP') end;sampAddChatMessage('[SM] '..u8:decode(neoSefonModule.failed),0xCCCCCC) end
         end)
+        if not accepted then mus.resolving=nil end
+        return accepted
     end
     return playSongStream(table_track,loop_track,num_i,song_tab)
 end
@@ -2691,7 +2870,7 @@ function get_track_length(track_length) --> Получить длину трек
 end
 
 function set_song_status(action_music) --> Остановить/Пауза/Продолжить
-	if play.stream ~= nil and get_status_potok_song() ~= 0 then
+	if action_music=='STOP' or (play.stream ~= nil and get_status_potok_song() ~= 0) then
 		if action_music == 'PLAY_OR_PAUSE' then
 			if play.status == 'PLAY' then
 				play.status = 'PAUSE'
@@ -2701,8 +2880,8 @@ function set_song_status(action_music) --> Остановить/Пауза/Пр�
 				bass.BASS_ChannelPlay(play.stream, false)
 			end
 		elseif action_music == 'STOP' then
-        neoSefon.cancelPlayback()
-			bass.BASS_ChannelStop(play.stream)
+            mus.invalidate()
+            if play.stream and get_status_potok_song()~=0 then bass.BASS_ChannelStop(play.stream) end
 			play = {
 				i = 0,
 				info = {},
@@ -2747,6 +2926,7 @@ function mus.moveMusicTrack(step,wrap)
     if play.shuffle and step>0 and n>1 then
         index=math.random(n-1);if index>=current then index=index+1 end
     elseif index<1 or index>n then if not wrap then return false end;index=(index-1)%n+1 end
+    if play.tab=="PLAYLIST" then mus.requestRows=rows end
     return play_song(rows[index],play.repeat_track==2,index,play.tab)
 end
 function back_track() return mus.moveMusicTrack(-1,true) end
@@ -2767,11 +2947,13 @@ function control_song_when_finished() --> Что делать с песней п
 	if get_status_potok_song() == 3 and play.status == 'PLAY' then
 		set_song_status('PLAY')
 	elseif get_status_potok_song() == 0 and play.status == 'PLAY' then
-		if play.repeat_track == 2 then
-			play_song(play.info, play.repeat_track == 2, play.i, play.tab)
-		else
-			next_track(play.repeat_track == 1)
-		end
+        if mus.opening or mus.queued or mus.resolving then return end
+        local nextOk
+        if play.tab~='RADIO' and play.tab~='RECORD' then
+            if play.repeat_track==2 then nextOk=play_song(play.info,true,play.i,play.tab)
+            else nextOk=next_track(play.repeat_track==1) end
+        end
+        if not nextOk then set_song_status('STOP') end
 	end
 end
 
@@ -2800,6 +2982,13 @@ hall.broadcast=loadMobileModuleSafe('neo_broadcast',{methods={bind=function()ret
 }}})
 hall.marker=loadMobileModule('neo_marker')
 hall.playlists=loadMobileModuleSafe('neo_playlists',{methods={draw=function()end,drawRows=function()end,drawAdd=function()end}})
+function neoChat.radio(channel,body)
+    if neoChat.sending then return end
+    local line='/'..channel..' '..(body or '')
+    if hall.broadcast and hall.broadcast.emitting==line then return neoChat.dispatch(line) end
+    local result=neoChat.outgoing(setting,line,true,dep_text)
+    if result~=false then neoChat.dispatch(result and result[1] or line) end
+end
 applyStateDepartmentRadio=function()
     if hall.departmentRadioOwned then
         sampUnregisterChatCommand('d');hall.departmentRadioOwned=false
@@ -2810,18 +2999,14 @@ applyStateDepartmentRadio=function()
                 hall.notify('{FF5345}[SH]{FFFFFF} Вы отключили команду /d в настройках.',3000)
                 return
             end
-            body=body or ''
-            if body~='' and setting.accent.func and setting.accent.d and setting.accent.text~='' then
-                sampSendChat('/d ['..u8:decode(setting.accent.text)..' акцент]: '..body)
-            else
-                sampSendChat('/d '..body)
-            end
+            neoChat.radio('d',body)
         end)
         hall.departmentRadioOwned=result~=false and result~=0
     end
 end
 function hall.context()
     return {imgui=imgui,raw=rawImgui,gui=gui,font=font,bold_font=bold_font,icons=all_icon_shpora,iconFont=fa_font[4],setting=setting,cl=cl,fa=fa,iconLarge=fa_font[5],u8=u8,
+        sceneStart=hall.startScene,sceneNick=my and my.nick or '',sceneColor=convert_color,
         save=save,settings=openNeoSettings,close=closeMainWindow,send=sampSendDialogResponse,
         notify=function(text,kind,ttl,silent)return hall.notify('[SH] '..u8:decode(text),ttl,kind,silent)end,
         onlineCard=function(c)return neoHud.onlineCard(c)end,onlinePaint=function(c,ui,dl,card,x,y,scale)return neoHud.paintOnline(c,ui,dl,card,x,y,scale)end,
@@ -2866,14 +3051,14 @@ end
 hall.toast=loadMobileModule('neo_toast').bind({
     visual=function()return setting.visual or {} end,setting=function()return setting end,
     now=function()return rawImgui.GetTime() end,menuOpen=function()return windows.main[0] end,
-    palette=function()return cl or {} end,standardFont=function()return hall.appearance and hall.appearance.standardBody or font[3] end,
+    palette=function()return cl or {} end,titleFont=function()return hall.appearance and hall.appearance.origTitle or bold_font[1] end,standardFont=function()return hall.appearance and hall.appearance.standardBody or font[3] end,
     play=hall.playToneFile,save=queueSettingsSave,
     reserveBottom=function()
         local r=smartFormation.run
         local saved=type(setting.mobile_window_positions)=='table' and setting.mobile_window_positions['##smartFormationMini']
         if saved or smartFormation.moving then return 0 end
         if not r and not (windows.main[0] and tab=='settings' and tab_settings==26 and smartFormation.cfg(setting).func) then return 0 end
-        return 24+(r and r.phase~='done' and 91 or 56)*(imgui.getScale and imgui.getScale() or 1)
+        return 24+(r and r.phase~='done' and 100 or 56)*(imgui.getScale and imgui.getScale() or 1)
     end})
 gui.toast=hall.toast
 -- Actual event feedback. The sound-only path does not create notification text.
@@ -2893,9 +3078,9 @@ function hall.notify(text,duration,kind,silent,chatColor,bareChat)
     return true
 end
 smartFormation.notify=function(text,silent) return hall.notify('{FF5345}[SH]{FFFFFF} '..u8:decode(text),3500,nil,silent) end
-function hall.tone(event,preview)
-    local index=math.max(1,math.min(4,math.floor(tonumber(setting.notification_sounds[event]) or 1)))
-    if not preview then
+function hall.tone(event,preview,sequence)
+    local index=math.max(1,math.min(4,math.floor(tonumber(sequence or (setting.notification_sounds or {})[event]) or 1)))
+    if not preview and not sequence then
         hall.lastTone=hall.lastTone or {}
         local t=runtimeTime()
         if hall.lastTone[event] and t-hall.lastTone[event]<1.1 then return end
@@ -2907,6 +3092,25 @@ function hall.tone(event,preview)
     return false
 end
 
+function hall.noticeSignal(event)
+    local car=event=='car'
+    if car and error_spawn then return end
+    if car then error_spawn=true end
+    local owner=neoNative.serverKey()
+    lua_thread.create(function()
+        for i=1,18 do
+            wait(200)
+            if not setting.notice[car and 'car' or 'dep'] or not isSampAvailable() or neoNative.serverKey()~=owner then break end
+            local index=math.floor(tonumber((setting.notification_sounds or {})[event]) or 1)
+            if index<1 or index>4 then index=1 end
+            hall.tone(event,false,index)
+            if index~=1 then break end
+        end
+        if car then wait(62000);error_spawn=false end
+    end)
+end
+
+
 -- Mobile organization profiles
 do
     local P={}
@@ -2915,7 +3119,7 @@ do
         mobile_profile_pending=true,mobile_profile_scale=true,ym_token=true,ym_uid=true,vk_cookie=true,vk_uid=true}
     local function profile_key(k) return type(k)=='string' and not shared[k] end
     local keys={
-        'job_title','rank','price','fast','roleplay_commands','queue_commands','auto_cmd_doc','auto_cmd_tazer',
+        'job_title','rank','price','fast','roleplay_commands','roleplayEnterMigrated','queue_commands','auto_cmd_doc','auto_cmd_tazer',
         'auto_cmd_time','auto_cmd_r','teg_r','mb','mb_tags','notice','dep','adress_format_dep','my_tag_dep',
         'wave_tag_dep','alien_tag_dep','blanks_dep','dep_off','sob','sob_id_arg','sob_moto_lic',
         'gun_func','gun','fire','text_fires','report_fire','autoheal','police_settings','neoPolice',
@@ -2930,11 +3134,11 @@ do
         if P.org==org then return P.db end
         local db,err=neo.readJson(dir..'/StateMobile/'..filename(org),decodeJson)
         if err=='missing' then return {org=org,serial=0,items={}} end
-        if type(db)~='table' or db.org~=org or type(db.serial)~='number' or type(db.items)~='table' then return end
+        if type(db)~='table' or db.org~=org or type(db.serial)~='number' or type(db.items)~='table' or db.serial<0 or db.serial%1~=0 then return end
         local seen={}
         for i,item in pairs(db.items) do
             if type(i)~='number' or i<1 or i>#db.items or type(item)~='table' or type(item.id)~='number'
-                or item.id>db.serial or seen[item.id] or type(item.name)~='string' or type(item.values)~='table'
+                or item.id<1 or item.id%1~=0 or item.id>db.serial or seen[item.id] or type(item.name)~='string' or not item.name:find('%S') or item.name:find('##',1,true) or type(item.values)~='table'
                 or type(item.commands)~='table' or type(item.commands[1])~='table' or type(item.commands[2])~='table'
                 or #item.commands[1]~=item.count or type(item.values.fast)~='table' then return end
             for _,c in ipairs(item.commands[1]) do
@@ -2954,43 +3158,117 @@ do
         for k,v in pairs(setting) do if profile_key(k) then values[k]=deep_copy(v) end end
         return {version=2,scale=imgui.getScale(),id=id,name=name,values=values,commands=deep_copy(cmd),count=#cmd[1]}
     end
-    local function write(db)
-        if not saveJson(filename(db.org),db) then return errorNote('Не удалось сохранить профили') end
-        P.db=db
-        return true
+    -- A journal contains the previous bytes, never a path supplied by a profile.
+    local base=dir..'/StateMobile/'
+    local journal=base..'profile-switch.pending'
+    local function restore()
+        local file=io.open(journal,'rb')
+        if not file then return not doesFileExist(journal) end
+        local bytes=file:read(25*1024*1024+1);file:close()
+        if not bytes or #bytes>25*1024*1024 then return false end
+        local org,pos=bytes:match('^SH1 (%d+)\n()')
+        org=tonumber(org)
+        if not org or org>18 then return false end
+        local paths={base..'Settings.json',org==0 and base..'Roleplays.json' or base..filename(org)}
+        if org==0 then paths[3]=scalePath end
+        local values={}
+        for i in ipairs(paths) do
+            local len,start=bytes:match('^(%-?%d+)\n()',pos)
+            len=tonumber(len)
+            if not len or len< -1 or len>8388608 then return false end
+            if len>=0 then values[i]=bytes:sub(start,start+len-1) end
+            pos=start+math.max(len,0)
+        end
+        if pos~=#bytes+1 then return false end
+        for i,path in ipairs(paths) do
+            if values[i] then
+                if not neo.write(path,values[i]) then return false end
+            elseif doesFileExist(path) and not os.remove(path) then return false end
+        end
+        return not not os.remove(journal)
+    end
+    function P.recover()
+        local ok,result=pcall(restore)
+        P.locked=not (ok and result)
+        if P.locked then
+            sampAddChatMessage('[SM] Не удалось восстановить профиль. Проверьте место и перезапустите скрипт.',0xFF5345)
+        end
+        return not P.locked
+    end
+    local function transaction(org,writeChanges)
+        if P.locked or doesFileExist(journal) then return false end
+        local paths={base..'Settings.json',org==0 and base..'Roleplays.json' or base..filename(org)}
+        if org==0 then paths[3]=scalePath end
+        local chunks={'SH1 '..org..'\n'}
+        for _,path in ipairs(paths) do
+            local f=io.open(path,'rb')
+            if f then
+                local data=f:read(8388609);f:close()
+                if not data or #data>8388608 then return false end
+                chunks[#chunks+1]=#data..'\n'..data
+            elseif doesFileExist(path) then return false
+            else chunks[#chunks+1]='-1\n' end
+        end
+        if not neo.write(journal,table.concat(chunks)) then return false end
+        local ok,result=pcall(writeChanges)
+        if ok and result and os.remove(journal) then return true end
+        if not ok then print('[SM] profile: '..tostring(result)) end
+        P.recover()
+        return false
+    end
+    local function busy()
+        local air=hall.broadcast
+        return P.locked or P.loading or setting.mobile_profile_pending or script_ac.resetting
+            or neo.roleplayBusy() or run_sob or smartFormation.job or smartFormation.fetching
+            or (members_wait and members_wait.members) or (neoChat and (#neoChat.queue>0 or neoChat.documentDialog))
+            or (air and (air.run or air.live or air.pausedRun))
+            or (hall.updater and hall.updater.busy())
+    end
+    local function check(item)
+        local v=item.values
+        if item.version~=nil and item.version~=1 and item.version~=2 then return false end
+        if item.version==2 and (type(v.name_rus)~='string' or (v.sex~=1 and v.sex~=2)
+            or type(item.scale)~='number' or item.scale<=0 or item.scale>10) then return false end
+        if v.rank~=nil and (type(v.rank)~='number' or v.rank%1~=0 or v.rank<0 or v.rank>100) then return false end
+        if v.job_title~=nil and type(v.job_title)~='string' then return false end
+        if type(v.fast)~='table' or (v.fast.by_org~=nil and type(v.fast.by_org)~='table') then return false end
+        for k,value in pairs(v) do
+            if not profile_key(k) or (setting[k]~=nil and type(value)~=type(setting[k])) then return false end
+        end
+        return neo.profileValid(item.commands,item.count)
     end
     local function commit(db,id)
-        local old=P.db
-        if not write(db) then return false end
         local map=setting.mobile_profiles
-        setting.mobile_profiles=type(map)=='table' and deep_copy(map) or {}
-        setting.mobile_profiles['org'..db.org]=id
-        if not save() then
-            setting.mobile_profiles=map
-            write(old)
-            return errorNote('Ошибка записи настроек')
-        end
-        P.input=nil;P.remove=nil;P.open=false
+        local nextMap=type(map)=='table' and deep_copy(map) or {}
+        nextMap['org'..db.org]=id
+        local target=deep_copy(setting)
+        target.mobile_profiles=nextMap
+        if not transaction(db.org,function()
+            return saveJson(filename(db.org),db) and saveJson('Settings.json',target)
+        end) then return errorNote('Ошибка сохранения настроек') end
+        setting.mobile_profiles=nextMap
+        P.db=db;P.input=nil;P.remove=nil;P.open=false
         return true
     end
     function P.store(name)
+        if busy() then return errorNote('Завершите активное действие') end
+        if neo.profileCommandsIncomplete then return errorNote('Не все команды загружены. Проверьте файлы.') end
+        if type(name)~='string' or not name:find('%S') or name:find('##',1,true) then return false end
         local db=deep_copy(P.db)
         local active,index=selected(db)
         for _,p in ipairs(db.items) do
-            if p.name==name and p~=active then return errorNote('Это название уже занято') end
+            if p.name==name and p~=active then return errorNote('Это имя занято. Выберите другое название.') end
         end
-        if not active or active.name~=name then
-            db.serial=db.serial+1
-            index=#db.items+1
-        end
-        if db.items[index] and neo.profileCommandsIncomplete then
-            return errorNote('Команды не загружены. Сохраните под новым именем')
-        end
+        if not active or active.name~=name then db.serial=db.serial+1;index=#db.items+1 end
         local id=db.items[index] and db.items[index].id or db.serial
-        db.items[index]=snapshot(id,name)
-        if commit(db,id) then neo.profileCommandsIncomplete=nil;errorNote('Профиль сохранён');return true end
+        local item=snapshot(id,name)
+        if not check(item) then return errorNote('Проверьте команды и разделы') end
+        db.items[index]=item
+        if commit(db,id) then errorNote('Профиль сохранён');return true end
+        return false
     end
     function P.delete(id)
+        if busy() then return errorNote('Завершите активное действие') end
         local db=deep_copy(P.db)
         local active=selected(db)
         for i,p in ipairs(db.items) do
@@ -3004,63 +3282,54 @@ do
         end
     end
     function P.switch(org,target)
-        if P.loading or setting.mobile_profile_pending then return false end
-        local air=hall.broadcast
-        if activeRoleplay or (neo.roleplayQueue and #neo.roleplayQueue>0) or smartFormation.run or neoLicense.pending or neoLicense.lookup
-            or (air and (air.run or air.live or air.pausedRun)) then return errorNote('Сначала завершите активное действие') end
-        local db=read(setting.org)
-        local dest=read(org)
-        if not db or not dest then return errorNote('Ошибка чтения профилей') end
         if org==setting.org and not target then return true end
+        if type(org)~='number' or org%1~=0 or org<1 or org>18 then return false end
+        if busy() then return errorNote('Завершите активное действие') end
+        if neo.profileCommandsIncomplete or not neo.profileValid(cmd,#cmd[1]) then
+            return errorNote('Не все команды загружены. Проверьте файлы.')
+        end
+        local dest=read(org)
+        if not dest then return errorNote('Ошибка чтения выбранного профиля') end
         target=target or selected(dest) or dest.items[1]
-        if target and target.version==2 then
-            local values=target.values
-            if type(values.name_rus)~='string' or (values.sex~=1 and values.sex~=2) or type(target.scale)~='number' then
-                return errorNote('Ошибка данных персонажа')
-            end
-            for k,v in pairs(values) do
-                if not profile_key(k) or (setting[k]~=nil and type(v)~=type(setting[k])) then
-                    return errorNote('Ошибка настроек профиля')
-                end
-            end
-        end
-        if not target then
-            local orgBefore,title,rank=setting.org,setting.job_title,setting.rank
-            setting.org=org;setting.job_title=u8'Не определено';setting.rank=1
-            if not save_cmd() or not save() then
-                setting.org,setting.job_title,setting.rank=orgBefore,title,rank
-                return errorNote('Смена отменена. Ошибка записи')
-            end
-            P.org=nil;P.db=nil;P.input=nil;P.remove=nil;P.note=nil
-            hall.ads.response()
-            add_cmd_in_all_cmd()
-            return true
-        end
-        local old=setting
-        setting=deep_copy(old)
-        setting.org=org
-        do
+        local nextSettings=deep_copy(setting)
+        local commands
+        nextSettings.org=org
+        if target then
+            if not check(target) then return errorNote('Проверьте команды и разделы профиля') end
             if target.version==2 then
-                for k,v in pairs(target.values) do setting[k]=deep_copy(v) end
-                setting.mobile_profile_scale=target.scale
+                for k,v in pairs(target.values) do nextSettings[k]=deep_copy(v) end
             else
                 for _,key in ipairs(keys) do
                     local v=target.values[key]
-                    if v~=nil then setting[key]=deep_copy(v) end
+                    if v~=nil then nextSettings[key]=deep_copy(v) end
                 end
-                local byOrg=deep_copy(old.fast.by_org or {})
-                local key=hall.profileFastKey()
-                byOrg[key]=(setting.fast.by_org or {})[key]
-                setting.fast.by_org=byOrg
+                local byOrg=deep_copy(setting.fast.by_org or {})
+                local key=neo.orgGroup(org)
+                byOrg[key]=(nextSettings.fast.by_org or {})[key]
+                nextSettings.fast.by_org=byOrg
             end
-            setting.mobile_profiles=setting.mobile_profiles or {}
-            setting.mobile_profiles['org'..org]=target.id
-            setting.mobile_profile_pending=target.commands
+            if target.values.price then
+                nextSettings.licensePriceVersion=target.values.licensePriceVersion
+                nextSettings.licensePricesBeforeUpdate=neo.copy(target.values.licensePricesBeforeUpdate)
+                hall.preparePrices(nextSettings)
+            end
+            commands=target.commands
+        else
+            local catalog=neo.readCatalog(base..'roleplays-catalog.json',decodeJson,hasLfs and lfs or nil)
+            if not catalog then return errorNote('Не удалось прочитать каталог отыгровок') end
+            commands=neo.orgCommands(catalog,cmd,setting.org,nextSettings,neoNative)
+            if not commands then return errorNote('Не удалось подготовить отыгровки') end
+            nextSettings.job_title=u8'Не определено';nextSettings.rank=1
+            if org==7 or org==8 or (org>=10 and org<=15) then nextSettings.gun_func=true end
         end
-        if not save() then
-            setting=old;return errorNote('Смена отменена. Ошибка записи')
-        end
-        P.org=nil;P.db=nil;P.input=nil;P.remove=nil;P.note=nil
+        nextSettings.mobile_profiles=nextSettings.mobile_profiles or {}
+        nextSettings.mobile_profiles['org'..org]=target and target.id or 0
+        if not transaction(0,function()
+            if not save_cmd(nil,commands) or not saveJson('Settings.json',nextSettings) then return false end
+            if target and target.version==2 and not neo.write(scalePath,('%d\n'):format(math.floor(target.scale*100+.5))) then return false end
+            return true
+        end) then return errorNote('Смена профиля отменена. Проверьте файлы.') end
+        settingsDirtyAt=nil
         P.loading=true
         scr:reload()
         return true
@@ -3074,7 +3343,7 @@ do
         imgui.PopFont()
         if gui.Button('##mobileProfiles',{260,268},{332,27}) then
             P.remove=nil
-            if count==0 then errorNote('Нет сохранённых профилей')
+            if count==0 then errorNote('Сначала сохраните профиль')
             else P.focus=2;imgui.OpenPopup(id) end
         end
         imgui.PushFont(font[3])
@@ -3116,15 +3385,10 @@ do
             local w=width-22
             for i,item in ipairs(P.db.items) do
                 local row=(i-1)*42
-                if P.remove==item.id then
-                    if gui.Button(u8'Отмена##keepProfile',{0,row},{w*.45-3,36}) then P.remove=nil end
-                    if gui.Button(u8'Удалить##confirmProfile',{w*.45+3,row},{w*.55-3,36}) then remove=item.id end
-                else
-                    local mark=i==index and 24 or 0
-                    if gui.Button(item.name..'##profile'..item.id,{0,row},{w-48-mark,36}) then pick=item end
-                    if mark>0 then gui.FaText(w-69,row+10,fa.CHECK,fa_font[2],cl.def) end
-                    if gui.Button(u8'х##deleteProfile'..item.id,{w-42,row},{42,36}) then P.remove=item.id end
-                end
+                local mark=i==index and 24 or 0
+                if gui.Button(item.name..'##profile'..item.id,{0,row},{w-48-mark,36}) then pick=item end
+                if mark>0 then gui.FaText(w-69,row+10,fa.CHECK,fa_font[2],cl.def) end
+                if gui.Button(u8'х##deleteProfile'..item.id,{w-42,row},{42,36}) then remove=item end
             end
             imgui.SetCursorPos(imgui.ImVec2(0,count*42-7));imgui.Dummy(imgui.ImVec2(1,1))
             if P.focus then
@@ -3137,8 +3401,32 @@ do
             imgui.EndPopup()
         end
         imgui.PopStyleVar(3);imgui.PopStyleColor()
-        if remove then P.remove=nil;P.delete(remove)
+        if remove then P.deleting=remove;imgui.OpenPopup('##SHOrgConfirmDelete')
         elseif pick then P.switch(setting.org,pick) end
+    end
+    function P.confirm(active)
+        local item=P.deleting
+        if not item then return end
+        local k=imgui.getEffectiveScale()
+        local display=rawImgui.GetIO().DisplaySize
+        local flags=imgui.WindowFlags
+        rawImgui.SetNextWindowPos(rawImgui.ImVec2(display.x/2,display.y/2),rawImgui.Cond.Always,rawImgui.ImVec2(.5,.5))
+        rawImgui.SetNextWindowSize(rawImgui.ImVec2(420*k,146*k),rawImgui.Cond.Always)
+        imgui.PushStyleColor(imgui.Col.PopupBg,cl.tab)
+        if imgui.BeginPopupModal('##SHOrgConfirmDelete',nil,flags.NoMove+flags.NoResize+flags.NoTitleBar+flags.NoSavedSettings) then
+            gui.fit(14,12,392,'Удалить профиль?',bold_font[1],cl.text,.5)
+            gui.fit(14,42,392,u8:decode(item.name),font[3],cl.def,.5)
+            gui.fit(14,69,392,item==active and 'Текущие настройки и команды останутся.' or 'Восстановить этот профиль будет нельзя.',font[3],cl.cardNote or cl.text,.5)
+            local cancel=gui.Button(u8'Отмена##orgKeep',{16,101},{184,30})
+            local remove=gui.Button(u8'Удалить##orgDelete',{220,101},{184,30})
+            if cancel or remove then
+                imgui.CloseCurrentPopup()
+                P.deleting=nil
+                if remove and not cancel then P.delete(item.id) end
+            end
+            imgui.EndPopup()
+        else P.deleting=nil end
+        imgui.PopStyleColor()
     end
     function P.draw()
         if P.loading then return end
@@ -3153,15 +3441,16 @@ do
         new_draw(260,105)
         gui.Text(26,273,'Профили персонажей',font[3])
         P.dropdown(active,index,count)
+        P.confirm(active)
         if P.loading then return end
         active=selected(P.db)
         gui.DrawLine({16,303},{602,303},cl.line)
         P.input=gui.InputText({31,318},352,P.input or (active and active.name or ''),'mobileProfileName',49,u8'Название профиля')
         local name=P.input:gsub(string.char(194,160),' '):match('^%s*(.-)%s*$')
-        local blocked=name=='' or name:find('##',1,true) or P.remove
+        local blocked=name=='' or name:find('##',1,true) or busy()
         if gui.Button(u8'Сохранить профиль##profileSave',{403,311},{189,27},blocked or nil) and not blocked then P.store(name) end
         local note=active and active.name==name and 'Обновить текущий профиль' or 'Новое название создаст отдельный профиль'
-        if P.remove then note='Удалить выбранный профиль?' end
+
         if P.note and os.clock()<P.untilTime then note=P.note end
         gui.fit(26,342,566,note,font[3],cl.cardNote or cl.text)
         imgui.SetCursorPos(imgui.ImVec2(16,367+(P.lift or 0)));imgui.Dummy(imgui.ImVec2(1,1))
@@ -3234,7 +3523,7 @@ local function formationContext()
 
         end,
         commandConflict=function(name,own) return neo.commandConflict(name,setting,cmd[1],own) end,
-        busy=function()return members_wait.members or neoLicense.pending or neoLicense.lookup or neoPolice.wantedRequest or neoNative.flag('sampIsDialogActive') or neoNative.flag('sampIsChatInputActive') end,
+        busy=function()return members_wait.members or os.time()<(members_wait.after or 0) or neoLicense.pending or neoLicense.lookup or neoPolice.wantedRequest or neoNative.flag('sampIsDialogActive') or neoNative.flag('sampIsChatInputActive') end,
         position=function(id)
             if id~=nil then return neoNative.coords(neoNative.ped(id)) end
             return neoNative.coords(PLAYER_PED or playerPed)
@@ -3272,6 +3561,7 @@ neoPolice=loadMobileModuleSafe('neo_police')({
         return neoNative.dialogKnownClear() and neoNative.has('sampSendChat')
             and not neoNative.flag('isKeyboardVisibleNow') and not activeRoleplay
             and not neoLicense.pending and not neoLicense.lookup and not members_wait.members
+            and (not smartFormation.fetching or smartFormation.deferred~=nil) and os.time()>=(members_wait.after or 0)
     end,
     respond=function(...)return sampSendDialogResponse(...)end,
     connected=sampIsPlayerConnected,
@@ -3300,12 +3590,7 @@ neoPolice=loadMobileModuleSafe('neo_police')({
     fetch=function(...)return asyncHttpRequest(...)end,
     write=function(path,data)return neo.write(dir..'/StateMobile/'..path,data)end,
     send=function(text)return sampSendChat(text)end,
-    heal=function(id)
-        for _,row in ipairs(cmd[1]) do
-            if row.cmd=='hl' and row.enabled~=false then cmd_start(tostring(id),tostring(row.UID)..row.cmd);return end
-        end
-        sampSendChat('/heal '..id)
-    end
+    heal=function(id,nick)return hall.sendAutoHeal(id,nick,false)end
 })
 
 local function neoSettingsPage(section)
@@ -3552,16 +3837,13 @@ do
             local key=setting.police_settings.siren_key
             return type(key)=='table' and type(key[2])=='table' and key or {'',{}}
         end
-        if n==11 or n==12 then
-            local k=n==11 and setting.act_key or setting.enter_key
-            return {k[2],k[1]}
-        end
+
     end
     local function assign(n,key)
         local val=key and {key[2],{key[1]}} or {'',{}}
         if n==0 then setting.win_key=val
         elseif n==13 then setting.police_settings.siren_key=val
-        elseif n==11 or n==12 then setting[n==11 and 'act_key' or 'enter_key']={val[2],val[1]}
+
         end
         queueSettingsSave()
     end
@@ -3570,8 +3852,7 @@ do
             if not neoModules.failed('neo_police26') and neoPolice.canSiren() then neoPolice.toggleSiren() end
             return
         end
-        if n==11 then stopRoleplay();return end
-        if n==12 then resumeRoleplay();return end
+
         if n==0 then openNeoSettings(1);return end
     end
     function hall.commandRow(key,title,y)
@@ -3648,7 +3929,7 @@ do
         end
         for i,pair in ipairs(options) do
             local busy=false
-            for _,j in ipairs({0,11,12,13}) do
+            for _,j in ipairs({0,13}) do
                 local key=binding(j)
                 if j~=n and #key[2]==1 and key[2][1]==pair[1] then busy=true end
             end
@@ -3663,7 +3944,7 @@ do
     end
     function hall.keyTick()
         if setting.first_start or hall.ads.visible() or type(wasKeyPressed)~='function' or windows.main[0] or neoNative.flag('sampIsChatInputActive') or neoNative.flag('sampIsDialogActive') then return end
-        for _,i in ipairs({0,11,12,13}) do
+        for _,i in ipairs({0,13}) do
             local key=binding(i)
             if key and #key[2]==1 and neoNative.flag('wasKeyPressed',key[2][1]) then run(i);return end
         end
@@ -3948,13 +4229,33 @@ function hall.settings()
 			
 			imgui.Dummy(imgui.ImVec2(0, 26))
 		elseif setting.org == 5 then
-            new_draw(16,63)
-            gui.Text(26,24,'Как скопировать цены',bold_font[1])
-            gui.fit(26,43,566,'Откройте /givelic [ID игрока] и выберите последний пункт меню:',gui.descriptionFont(),cl.sideNote or cl.text)
-            gui.Draw({26,58},{566,17},cl.bg,4,15)
-            gui.fit(32,59,554,'[SH] Скопировать цены лицензий в ценовую политику',gui.descriptionFont(),cl.text)
+			new_draw(16, 63)
+			do
+				local muted_price = imgui.ImVec4(0.50, 0.50, 0.50, 0.90)
+				gui.Text(26, 24, 'Как скопировать цены', bold_font[1])
+				local function price_row(y, parts)
+					local x = 26
+					for _, part in ipairs(parts) do
+						imgui.PushFont(font[3])
+						local w = imgui.CalcTextSize(u8(part[1])).x
+						imgui.PopFont()
+						if part[2] then
+							gui.Draw({x, y - 1}, {w + 12, 17}, cl.bg, 4, 15)
+							gui.Text(x + 6, y, part[1], font[3])
+							x = x + w + 12 + 6
+						else
+							imgui.PushStyleColor(imgui.Col.Text, muted_price)
+							gui.Text(x, y, part[1], font[3])
+							imgui.PopStyleColor(1)
+							x = x + w + 6
+						end
+					end
+				end
+				price_row(41, {{'Введите', false}, {'/givelic [ID игрока]', true}, {'и выберите последний пункт меню:', false}})
+				price_row(60, {{'[SH] Скопировать цены лицензий в ценовую политику', true}})
+			end
             new_draw(89,514)
-            for _,x in ipairs({109,273,437}) do gui.DrawLine({x,89},{x,603},cl.line) end
+            for _,x in ipairs({109,273,437}) do gui.DrawLine({x,89},{x,597},cl.line) end
             for i=0,11 do local y=117+i*40;gui.DrawLine({16,y},{602,y},cl.line) end
             gui.Text(166,94,'1 месяц',font[3])
             gui.Text(326,94,'2 месяца',font[3])
@@ -3969,18 +4270,18 @@ function hall.settings()
             for i,row in ipairs(rows) do
                 local key,label,field,single,scalar=row[1],row[2],row[3],row[4],row[5]
                 local y=129+(i-1)*40
-                gui.fit(26,y,78,label)
+                gui.Text(26,y,label,font[3])
                 for month=1,3 do
                     local x=140+(month-1)*164
                     if single and month>1 then
-                        gui.pcText(x-12,y,u8'Недоступно',font[3],cl.text,123,.5)
+                        gui.Text(x+12,y,'Недоступно',font[3])
                     else
                         local previous=scalar and setting.price[2][key] or setting.price[2][key][month]
                         local name=scalar and field or (u8'Цена '..u8(field)..(single and '' or (' '..month)))
-                        local nextValue=gui.InputText({x,y+2},99,previous,name,scalar and 16 or 20,u8'Цена','num')
+                        local nextValue=gui.InputText({x,y+2},99,previous,name,20,u8'Цена','num')
                         if nextValue~=previous then
                             if scalar then setting.price[2][key]=nextValue else setting.price[2][key][month]=nextValue end
-                            queueSettingsSave()
+                            if not save() then queueSettingsSave() end
                         end
                     end
                 end
@@ -4074,7 +4375,7 @@ function hall.settings()
 			local bool_set_flag = setting.mb.flag
 			setting.mb.flag = gui.ListTableMove({572, 437}, {u8'Без обводки', u8'Без обводки наклонённый', u8'Без обводки жирный наклонённый', u8'С обводкой', u8'С обводкой жирный', u8'С обводкой наклонённый', u8'С обводкой жирный наклонённый', u8'Без обводки с тенью', u8'Без обводки жирный с тенью', u8'Без обводки с тенью наклонённый', u8'Без обводки с тенью жирный наклонённый', u8'С обводкой и тенью', u8'С обводкой и тенью жирный'}, setting.mb.flag, 'Select Size')
 			if setting.mb.flag ~= bool_set_flag then
-				fontes = renderCreateFont('Trebuchet MS', setting.mb.size, setting.mb.flag)
+
 				save() 
 			end
 			gui.DrawLine({16, 463}, {602, 463}, cl.line)
@@ -4102,7 +4403,7 @@ function hall.settings()
 			mb_set.size[0] = gui.SliderBar('##Размер текста',mb_set.size, 1, 50, 152, {236, 646})
 			if mb_set.size[0] ~= bool_set_size then
 				setting.mb.size = floor(mb_set.size[0])
-				fontes = renderCreateFont('Trebuchet MS', mb_set.size[0], setting.mb.flag)
+
 				save()
 			end
             gui.fit(402,621,190,'Межстрочный интервал',font[3],cl.text,.5)
@@ -4116,13 +4417,21 @@ function hall.settings()
 			setting.mb.size = mb_set.size[0]
 			setting.mb.dist = mb_set.dist[0]
 			
-            gui.Text(25,705,'Цветовой стиль текста',bold_font[1])
+            gui.Text(25,699,'Цветовой стиль текста',bold_font[1])
             new_draw(730,107)
             local custom=setting.mb.custom_palette
-            if type(custom)~='table' then custom={title=true,work=true};setting.mb.custom_palette=custom end
+            if type(custom)~='table' then
+                custom=setting.mb.color.work~=0xFFFF8C00 and {work=true,title=true} or {}
+                setting.mb.custom_palette=custom
+            end
             local own=custom.title==true or custom.work==true
+            local currentWork=neoParity.memberColor('work')
+            if col_mb.displayWork~=currentWork then
+                col_mb.work=convert_color(currentWork)
+                col_mb.displayWork=currentWork
+            end
             gui.fit(26,739,370,'Цвет заголовка как у сотрудников в форме')
-            if gui.Button(u8(own and 'Мои цвета' or 'Цвета организации')..'##membersPalette',{411,735},{180,24}) then
+            if gui.Button(u8(own and 'Палитра организации' or 'Мои цвета')..'##membersPalette',{411,735},{180,24}) then
                 setting.mb.custom_palette=own and {} or {title=true,work=true}
                 col_mb.title=convert_color(neoParity.memberColor('title'))
                 col_mb.work=convert_color(neoParity.memberColor('work'))
@@ -4156,7 +4465,7 @@ function hall.settings()
                 imgui.SetCursorPos(imgui.ImVec2(x,895))
                 local changed=imgui.InvisibleButton('##MembersRank_'..rank,imgui.ImVec2(25,25))
                 gui.Draw({x,895},{25,25},visible and cl.def or cl.bg,5,15)
-                gui.pcText(x+1,899,tostring(rank),(hall.appearance and hall.appearance.standardBody) or font[3],visible and (cl.onAccent or cl.text) or cl.text,23,.5)
+                gui.pcText(x+1,899,tostring(rank),(hall.appearance and hall.appearance.standardBody) or font[3],visible and imgui.ImVec4(1,1,1,1) or cl.text,23,.5)
                 if changed then
                     if type(setting.mb.rank_filter)~='table' then setting.mb.rank_filter={} end
                     setting.mb.rank_filter[rank]=nil
@@ -4186,7 +4495,7 @@ function hall.settings()
             elseif value~=old and value:match('^%d+$') then
                 setting.mb.max_visible=math.floor(math.min(1000,tonumber(value)));queueSettingsSave()
             end
-            imgui.SetCursorPos(imgui.ImVec2(16,1047));imgui.Dummy(imgui.ImVec2(1,16))
+            imgui.SetCursorPos(imgui.ImVec2(16,1047));imgui.Dummy(imgui.ImVec2(1,21))
 		end
 	elseif tab_settings == 6 then
         local contentEnd, cardGap = 0, 19
@@ -4612,6 +4921,20 @@ function hall.settings()
         imgui.SetCursorPos(imgui.ImVec2(0,contentEnd+(police and 0 or 16)))
         imgui.Dummy(imgui.ImVec2(1,police and 12 or 1))
     elseif tab_settings == 7 then
+        local function clip(y,h)
+            local p=imgui.GetWindowPos()
+            local bottom=y+h-rawImgui.GetScrollY()/imgui.getEffectiveScale()
+            local k=imgui.getEffectiveScale()
+            if rawImgui.PushClipRect and rawImgui.PopClipRect then
+                rawImgui.PushClipRect(rawImgui.ImVec2(p.x*k,p.y*k),rawImgui.ImVec2((p.x+610)*k,(p.y+bottom)*k),true)
+            else
+                imgui.GetWindowDrawList():PushClipRect(p,imgui.ImVec2(p.x+610,p.y+bottom),true)
+            end
+        end
+        local function unclip()
+            if rawImgui.PushClipRect and rawImgui.PopClipRect then rawImgui.PopClipRect()
+            else imgui.GetWindowDrawList():PopClipRect() end
+        end
         local carDetail=hall.settingReveal('noticeCar',setting.notice.car and 36 or 0,36)
         local carHeight=54+carDetail
         new_draw(16,carHeight)
@@ -4621,19 +4944,18 @@ function hall.settings()
             setting.notice.car=not setting.notice.car;queueSettingsSave()
         end
         gui.fit(26,45,520,'Сигнал при предупреждении администрации о спавне транспорта.',gui.descriptionFont(),cl.cardNote or cl.sideNote)
-        if carDetail>=36-.001 then
+        if carDetail>0 then clip(70,carDetail)
             gui.DrawLine({16,70},{602,70},cl.line)
             gui.Text(26,80,'Звук уведомления',font[3]);hall.soundChoice('car',75)
+            unclip()
         end
         local top=16+carHeight+12
-        local count=1
-        if setting.dep.my_tag~='' then count=2
-            if setting.dep.my_tag_en~='' then count=3
-                if setting.dep.my_tag_en2~='' then count=4 end
-            end
-        end
-        local fullDetail=38+36*count
-        local depDetail=hall.settingReveal('noticeDepartment',setting.notice.dep and fullDetail or 0,fullDetail)
+        local function reveal(key,on) return hall.settingReveal(key,on and 1 or 0,1) end
+        local p=reveal('noticeDepartment',setting.notice.dep)
+        local t2=reveal('noticeTag2',setting.dep.my_tag~='')
+        local t3=reveal('noticeTag3',setting.dep.my_tag_en~='')
+        local t4=reveal('noticeTag4',setting.dep.my_tag_en2~='')
+        local depDetail=p*(74+t2*(37+t3*(36+t4*36)))
         local height=54+depDetail
         new_draw(top,height)
         gui.Text(26,top+10,'Вызов организации в департаменте',font[3])
@@ -4642,15 +4964,14 @@ function hall.settings()
             setting.notice.dep=not setting.notice.dep;queueSettingsSave()
         end
         gui.fit(26,top+29,520,'Сигнал при обращении к вашей организации в рации департамента.',gui.descriptionFont(),cl.cardNote or cl.sideNote)
-        if depDetail>=38-.001 then
+        if depDetail>0 then clip(top+54,depDetail)
             gui.DrawLine({16,top+54},{602,top+54},cl.line)
             gui.Text(26,top+64,'Звук уведомления',font[3]);hall.soundChoice('department',top+59)
             local fields={{'my_tag','Тег организации, на который реагировать'},
                 {'my_tag_en','Дополнительный тег (необязательно)'},{'my_tag_en2','Второй дополнительный тег (необязательно)'},
                 {'my_tag_en3','Третий дополнительный тег (необязательно)'}}
-            -- Only draw complete rows. During collapse the existing fields stay visible until their row closes.
-            local complete=math.min(4,math.floor((depDetail-38+.001)/36))
-            for i=1,complete do
+            for i=1,4 do
+                if depDetail<=38+(i-1)*36 then break end
                 local key,label=fields[i][1],fields[i][2]
                 local y=top+92+(i-1)*36
                 gui.DrawLine({16,y},{602,y},cl.line)
@@ -4660,10 +4981,11 @@ function hall.settings()
                 local value=gui.InputText({431,y+12},150,display,'##SHNoticeTag'..i,40,u8'Введите тег','ern')
                 if value~=display then setting.dep[key]=value;queueSettingsSave() end
             end
+            unclip()
         end
         imgui.SetCursorPos(imgui.ImVec2(16,top+height+12));imgui.Dummy(imgui.ImVec2(1,1))
     elseif tab_settings == 8 then
-        local accentEdge=53+hall.settingReveal('accent',setting.accent.func and 270 or 0,270)
+
 		new_draw(16, 37)
 		
 		gui.Text(26, 26, 'Использовать акцент в разговоре', font[3])
@@ -4673,9 +4995,18 @@ function hall.settings()
 			save()
 		end
 		
-        if accentEdge>72 then new_draw(72,math.min(64,accentEdge-72)) end
-        if accentEdge>180 then new_draw(180,math.min(143,accentEdge-180)) end
-        if accentEdge>=136-.001 then
+        local progress=hall.settingReveal('accent',setting.accent.func and 1 or 0,1)
+        if progress>0 then
+            imgui.SetCursorPos(imgui.ImVec2(0,0))
+            local origin=rawImgui.GetCursorScreenPos()
+            local k=imgui.getEffectiveScale()
+            local lo=rawImgui.ImVec2(origin.x,origin.y+64*k)
+            local hi=rawImgui.ImVec2(origin.x+618*k,origin.y+(64+280*progress)*k)
+            local rawClip=rawImgui.PushClipRect and rawImgui.PopClipRect
+            if rawClip then rawImgui.PushClipRect(lo,hi,true)
+            else rawImgui.GetWindowDrawList():PushClipRect(lo,hi,true) end
+            imgui.PushStyleVarFloat(imgui.StyleVar.Alpha,imgui.GetStyle().Alpha*progress)
+            new_draw(72,64)
 			
 			gui.Text(26, 82, 'Акцент персонажа', font[3])
 			local bool_save_input = setting.accent.text
@@ -4683,19 +5014,17 @@ function hall.settings()
 			if setting.accent.text ~= bool_save_input then
 				save()
 			end
-			gui.TextInfo({26, 112}, {'Начните с заглавной буквы. Слово "акцент" писать не нужно. Например, "Британский"'})
+            gui.fit(26,112,566,'Начните с заглавной буквы. Слово "акцент" писать не нужно. Например, "Британский"',gui.descriptionFont(),cl.cardNote or cl.text)
 			
-        end
-        if accentEdge>=176-.001 then gui.Text(25,155,'Параметры',bold_font[1]) end
-        if accentEdge>=215-.001 then
+            gui.Text(25,155,'Параметры',bold_font[1])
+            new_draw(180,143)
 			gui.Text(26, 189, 'Акцент в рации организации /r', font[3])
 			imgui.SetCursorPos(imgui.ImVec2(561, 184))
 			if gui.Switch(u8'##Акцент в рацию организации /r', setting.accent.r) then
 				setting.accent.r = not setting.accent.r
 				save()
 			end
-        end
-        if accentEdge>=251-.001 then
+
 			gui.DrawLine({16, 215}, {602, 215}, cl.line)
 			gui.Text(26, 225, 'Акцент во время крика /s', font[3])
 			imgui.SetCursorPos(imgui.ImVec2(561, 220))
@@ -4703,8 +5032,7 @@ function hall.settings()
 				setting.accent.s = not setting.accent.s
 				save()
 			end
-        end
-        if accentEdge>=287-.001 then
+
 			gui.DrawLine({16, 251}, {602, 251}, cl.line)
 			gui.Text(26, 261, 'Акцент в рации департамента /d', font[3])
 			imgui.SetCursorPos(imgui.ImVec2(561, 256))
@@ -4713,8 +5041,7 @@ function hall.settings()
 				save()
                 applyStateDepartmentRadio()
 			end
-        end
-        if accentEdge>=323-.001 then
+
 			gui.DrawLine({16, 287}, {602, 287}, cl.line)
 			gui.Text(26, 297, 'Акцент в чат банды/мафии /f', font[3])
 			imgui.SetCursorPos(imgui.ImVec2(561, 292))
@@ -4722,6 +5049,8 @@ function hall.settings()
 				setting.accent.f = not setting.accent.f
 				save()
 			end
+            imgui.PopStyleVar(1)
+            if rawClip then rawImgui.PopClipRect() else rawImgui.GetWindowDrawList():PopClipRect() end
 		end
 	elseif tab_settings == 9 then
         local V=imgui.ImVec2
@@ -4768,11 +5097,28 @@ function hall.settings()
             if step(plusId,payday and 570 or 579,fa.PLUS,value>=hi) then changed(value+1) end
             gui.Text(right-size.x,payday and y+14-size.y*.5 or y+2,label,bold_font[1])
         end
+        local function reveal(top,height,span)
+            if height<=0 then return false end
+            local origin=rawImgui.GetWindowPos()
+            local k=imgui.getEffectiveScale()
+            local y=origin.y+top*k-rawImgui.GetScrollY()
+            local lo,hi=rawImgui.ImVec2(origin.x,y),rawImgui.ImVec2(origin.x+618*k,y+height*k)
+            if rawImgui.PushClipRect and rawImgui.PopClipRect then rawImgui.PushClipRect(lo,hi,true)
+            else rawImgui.GetWindowDrawList():PushClipRect(lo,hi,true) end
+            imgui.PushStyleVarFloat(imgui.StyleVar.Alpha,imgui.GetStyle().Alpha*math.min(1,height/span))
+            return true
+        end
+        local function finishReveal()
+            imgui.PopStyleVar(1)
+            if rawImgui.PushClipRect and rawImgui.PopClipRect then rawImgui.PopClipRect()
+            else rawImgui.GetWindowDrawList():PopClipRect() end
+        end
         local cfg=setting.display_map_distance
-        new_draw(16,432)
+        new_draw(16,360)
         gui.Text(26,25,'Автоматическое принятие документов',font[3])
         if toggle('##Автопринятие документов',30,setting.show_dialog_auto) then
             setting.show_dialog_auto=not setting.show_dialog_auto;queueSettingsSave()
+            if not setting.show_dialog_auto then hall.documentPending=nil end
         end
         small(45,'Паспорт, медкарта, лицензии и трудовая книжка откроются без /offer.')
         line(70)
@@ -4801,54 +5147,49 @@ function hall.settings()
             setting.time_hud=not setting.time_hud;queueSettingsSave()
         end
         line(268)
-        hall.keyRow(11,274,'Клавиша для остановки отыгровки')
+        hall.commandRow('stop','Команда для остановки отыгровки',274)
         line(304)
-        hall.commandRow('stop','Команда для остановки отыгровки',310)
+        hall.commandRow('continue','Команда для продолжения отыгровки',310)
         line(340)
-        hall.keyRow(12,346,'Клавиша для продолжения отыгровки')
-        line(376)
-        hall.commandRow('continue','Команда для продолжения отыгровки',382)
-        line(412)
-        text(422,'Звук продолжения отыгровки',282)
-        hall.soundChoice('roleplay',417)
+        text(350,'Звук продолжения отыгровки',282)
+        hall.soundChoice('roleplay',345)
 
-        new_draw(460,53)
-        text(469,'Сдвиг текущего времени',350)
-        small(491,'Применяется только в хелпере.',350)
+        new_draw(388,53)
+        text(397,'Сдвиг текущего времени',350)
+        small(419,'Применяется только в хелпере.',350)
         local offset=math.max(-12,math.min(12,tonumber(setting.time_offset) or 0))
         local abs=math.abs(offset)
         local suffix=abs==1 and ' час' or (abs>=2 and abs<=4) and ' часа' or ' часов'
-        timedButtons(474,(offset>0 and '+' or '')..offset..suffix,'##otherTimeMinus','##otherTimePlus',offset,-12,12,function(v)
+        timedButtons(402,(offset>0 and '+' or '')..offset..suffix,'##otherTimeMinus','##otherTimePlus',offset,-12,12,function(v)
             setting.time_offset=v;queueSettingsSave()
         end)
 
-        new_draw(525,56)
-        gui.Text(26,534,'Авто-домкрат (перевёрнутый транспорт)',font[3])
-        if toggle('##Авто-домкрат',540,setting.auto_jack) then setting.auto_jack=not setting.auto_jack;queueSettingsSave() end
-        small(556,'При перевороте авто появится экранная кнопка /domkrat.')
+        new_draw(453,56)
+        gui.Text(26,462,'Авто-домкрат (перевёрнутый транспорт)',font[3])
+        if toggle('##Авто-домкрат',468,setting.auto_jack) then setting.auto_jack=not setting.auto_jack;queueSettingsSave() end
+        small(484,'При перевороте авто появится экранная кнопка /domkrat.')
 
         local afk=setting.kick_afk
-        local afkY=593
+        local afkY=521
         local afkDetail=hall.settingReveal('afk',afk.func and 72 or 0,72)
         new_draw(afkY,35+afkDetail)
         text(afkY+9,'Автоматически кикать при превышении нормы АФК')
         if toggle('##Автокик АФК',afkY+5,afk.func) then afk.func=not afk.func;queueSettingsSave() end
-        if afkDetail>=36-.001 then
+        if reveal(afkY+35,afkDetail,72) then
             line(afkY+35)
             text(afkY+45,'Введите значение в минутах')
             local previous=afk.time_kick
-            local value,enter=gui.InputText({496,afkY+47},85,previous,'otherAfkMinutes',4,u8'Минуты','num')
+            local value,enter=gui.InputText({529,afkY+47},52,previous,'otherAfkMinutes',4,u8'Минуты','num')
             local finished=enter or imgui.IsItemDeactivatedAfterEdit()
             if finished then value=tostring(math.max(1,math.min(999,tonumber(value) or 10))) end
             if value~=previous then afk.time_kick=value;queueSettingsSave() end
-        end
-        if afkDetail>=72-.001 then
+
             line(afkY+71)
             text(afkY+81,'При превышении лимита',260)
-            local mode=afk.mode==2 and 'Отключиться с уведомлением' or 'Отключиться от сервера'
-            if gui.Button(u8(mode)..'##otherAfkMode',{340,afkY+76},{252,26}) then
-                afk.mode=afk.mode==2 and 1 or 2;queueSettingsSave()
-            end
+            local mode=gui.ListTableMove({572,afkY+81},{u8'Отключиться от сервера',u8'Отключиться с уведомлением'},
+                tonumber(afk.mode)==2 and 2 or 1,'Select action AFK')
+            if mode~=afk.mode then afk.mode=mode;queueSettingsSave() end
+            finishReveal()
         end
 
         local queueY=afkY+47+afkDetail
@@ -4871,7 +5212,7 @@ function hall.settings()
         gui.Text(26,payY+9,'Обратный отсчёт перед PayDay',font[3])
         small(payY+28,'Для отсчёта используется время устройства.')
         if toggle('##PaydayEnabled',payY+13.5,payday.enabled) then payday.enabled=not payday.enabled;queueSettingsSave() end
-        if payDetail>=40-.001 then
+        if reveal(payY+53,payDetail,84) then
             line(payY+53)
             gui.Text(26,payY+64,'Показывать за',font[3])
             local minutes=math.max(1,math.min(29,tonumber(payday.minutes) or 5))
@@ -4880,13 +5221,13 @@ function hall.settings()
             timedButtons(payY+58,minutes..word,'##PaydayMinus','##PaydayPlus',minutes,1,29,function(v)
                 payday.minutes=v;queueSettingsSave()
             end)
-        end
-        if payDetail>=84-.001 then
+
             line(payY+93)
             gui.Text(26,payY+104,'Положение уведомления',font[3])
             if gui.Button(u8'Изменить...##PaydayPosition',{492,payY+99},{100,25}) then
                 if neoTimers.movePosition('payday',closeMainWindow,function()openNeoSettings(9)end) then hall.notify('[SH] Переместите уведомление PayDay. «Сохранить» — применить, «Отмена» — отменить.',4500,'info',true) end
             end
+            finishReveal()
         end
 
         hall.commandPopup()
@@ -5135,6 +5476,7 @@ function hall.settings()
         local c=hall.context()
         c.moveOnline=ch_pos_on_stat
         c.deferSave=queueSettingsSave
+        hall.onlineMenuRight=rawImgui.GetWindowPos().x+rawImgui.GetWindowSize().x
         local bottom=neoHud.drawOnlineSettings(c,63)
         local hudEnd=neoHud.drawSettings(c,bottom)
         imgui.SetCursorPos(imgui.ImVec2(0,hudEnd+12));imgui.Dummy(imgui.ImVec2(1,1))
@@ -5264,6 +5606,123 @@ function gui.commandFit(x,y,width,text,face,color,align)
     if color then imgui.PopStyleColor() end
     imgui.PopFont()
 end
+function hall.auditCommand(value)
+	if type(value) ~= 'table' or type(value.cmd) ~= 'string' or not value.cmd:match('^[A-Za-z0-9_]*$') then return false, 'неверное имя команды' end
+	if type(value.act) ~= 'table' or #value.act > 10000 then return false, 'нет корректного списка действий' end
+	if type(value.delay) ~= 'number' or value.delay ~= value.delay or value.delay < 0 or value.delay > 3600 then return false, 'неверная задержка' end
+	if type(value.folder) ~= 'number' or value.folder < 1 or value.folder ~= math.floor(value.folder) then return false, 'неверная папка' end
+	if type(value.rank) ~= 'number' or value.rank < 0 or value.rank > 100 then return false, 'неверный ранг' end
+	for _, field in ipairs({'arg', 'var', 'key'}) do if type(value[field]) ~= 'table' then return false, 'неверное поле ' .. field end end
+	if type(value.key[1]) ~= 'string' or type(value.key[2]) ~= 'table' then return false, 'неверная клавиша' end
+	for _, key in ipairs(value.key[2]) do if type(key) ~= 'number' then return false, 'неверный код клавиши' end end
+	for _, arg in ipairs(value.arg) do if type(arg) ~= 'table' or type(arg.name) ~= 'string' or type(arg.desc) ~= 'string' or (arg.type ~= 1 and arg.type ~= 2) then return false, 'неверный аргумент' end end
+	for _, var in ipairs(value.var) do if type(var) ~= 'table' or type(var.name) ~= 'string' or type(var.value) ~= 'string' then return false, 'неверная переменная' end end
+	local allowed = {SEND=true,SEND_CMD=true,OPEN_INPUT=true,SEND_ME=true,DELAY=true,NEW_VAR=true,DIALOG=true,IF=true,ELSE=true,END=true,STOP=true,WAIT_ENTER=true,SEND_DIALOG=true,SELECT_DIALOG_ROW=true,COMMENT=true}
+	local stack = {}
+	for _, action in ipairs(value.act) do
+		if type(action) ~= 'table' or not allowed[action[1]] then return false, 'неизвестное действие' end
+		local kind = action[1]
+		if kind == 'IF' then
+			if type(action[2]) ~= 'number' or action[2] < 2 or action[2] > 4 or type(action[3]) ~= 'table' or action[3][1] == nil or action[3][2] == nil or type(action[4]) ~= 'number' then return false, 'неверное условие' end
+			local comparison = action[5]
+			if action[2] % 1 ~= 0 or (action[2] ~= 2 and comparison ~= nil
+				and (type(comparison) ~= 'number' or comparison < 1 or comparison > 6 or comparison % 1 ~= 0)) then
+				return false, 'неверный оператор сравнения'
+			end
+			stack[#stack + 1] = {id = action[4], otherwise = false}
+		elseif kind == 'ELSE' or kind == 'END' then
+			local top = stack[#stack]
+			if not top or top.id ~= action[2] or (kind == 'ELSE' and top.otherwise) then return false, 'нарушена структура условий' end
+			if kind == 'END' then table.remove(stack) else top.otherwise = true end
+		elseif kind == 'DIALOG' then
+			if type(action[2]) ~= 'string' or type(action[3]) ~= 'table' or #action[3] < 1 or #action[3] > 10 then return false, 'неверный диалог' end
+			for _, label in ipairs(action[3]) do if type(label) ~= 'string' then return false, 'неверный пункт диалога' end end
+		elseif kind == 'DELAY' then
+			if type(action[2]) ~= 'number' or action[2] < 0 or action[2] > 3600 then return false, 'неверная пауза' end
+		elseif kind == 'NEW_VAR' then
+			if type(action[2]) ~= 'string' or type(action[3]) ~= 'string' then return false, 'неверное присвоение переменной' end
+		elseif kind == 'SEND_DIALOG' or kind == 'SELECT_DIALOG_ROW' then
+			local id = action[3]
+			if type(action[2]) ~= 'string' or (id ~= nil and (type(id) ~= 'number' or id < 0 or id > 32767 or id % 1 ~= 0)) then
+				return false, 'неверный текст или ID диалога'
+			end
+		elseif kind ~= 'STOP' and kind ~= 'WAIT_ENTER' and type(action[2]) ~= 'string' then return false, 'неверный текст действия' end
+	end
+	if #stack > 0 then return false, 'незакрытое условие' end
+	return true
+end
+function hall.lecture(name)
+    local key=tostring(name or ''):lower():gsub('%d+$','')
+    return key=='lekmz' or key=='lekcl' or key=='lekgov' or key=='lekarmy'
+        or key=='lekfd' or key=='lekzeks' or key=='lektsr'
+end
+
+function hall.commandOccupied(name,previous)
+    if name=='' then return false end
+    local target=name:lower()
+    local own=previous and previous.cmd:lower()==target
+    add_cmd_in_all_cmd()
+    for _,other in ipairs(all_cmd) do
+        if other:lower()==target then
+            if not own then return true end
+            own=false
+        end
+    end
+    for _,row in ipairs(setting.stroi and setting.stroi.list or {}) do
+        if tostring(row.cmd or ''):lower()==target then return true end
+    end
+    if previous and previous.enabled~=false and previous.cmd:lower()==target then return false end
+    return neoNative.flag('sampIsChatCommandDefined',name)
+        or (name~=target and neoNative.flag('sampIsChatCommandDefined',target))
+end
+
+function hall.saveDraft(index,draft)
+    local rows=cmd[1]
+    local previous=rows[index]
+    if type(index)~='number' or index%1~=0 or index<1 or index>#rows+1 or not draft or not draft.UID
+        or previous~=hall.commandSource or (previous and previous.UID~=draft.UID) then
+        return false,'Список изменился. Откройте команду заново.'
+    end
+    for i,row in ipairs(rows) do
+        if i~=index and tostring(row.UID)==tostring(draft.UID) then
+            return false,'Идентификатор команды уже занят.'
+        end
+    end
+    local candidate=deepcopy(draft)
+    local valid,reason=hall.auditCommand(candidate)
+    if not valid then return false,reason end
+    if not cmd[2][candidate.folder] then return false,'Папка не найдена.' end
+    if candidate.cmd=='' and (not previous or previous.cmd~='') then return false,'Впишите команду.' end
+    if (candidate.enabled~=false or not previous or previous.cmd:lower()~=candidate.cmd:lower()) and hall.commandOccupied(candidate.cmd,previous) then return false,'Такая команда уже существует.' end
+    if hall.lecture(candidate.cmd) then candidate.rank=math.max(5,candidate.rank) end
+    local name=candidate.cmd
+    if previous and previous.cmd:lower()==name:lower() then name=previous.cmd;candidate.cmd=name end
+    local old=previous and previous.cmd or ''
+    local replace=previous and old~='' and previous.enabled~=false
+    local register=name~='' and candidate.enabled~=false and (not replace or name~=old)
+    local id=tostring(candidate.UID)..name
+    local function callback(arg) cmd_start(arg,id) end
+    if register then
+        local ok,res=neoNative.try('sampRegisterChatCommand',name,callback)
+        if not ok or res==false then return false,'Не удалось назначить команду.' end
+    end
+    local nextData={}
+    for k,v in pairs(cmd) do nextData[k]=v end
+    nextData[1]={}
+    for i,row in ipairs(rows) do nextData[1][i]=row end
+    nextData[1][index]=candidate
+    local ok,saved=pcall(save_cmd,nil,nextData)
+    if not ok or not saved then
+        if register then sampUnregisterChatCommand(name) end
+        return false,'Ошибка записи Roleplays.json. Изменения не сохранены.'
+    end
+    rows[index]=candidate
+    if replace and (old~=name or candidate.enabled==false) then sampUnregisterChatCommand(old) end
+    add_cmd_in_all_cmd()
+    hall.commandSource=nil
+    return true
+end
+
 function hall.cmd()
 	local to_delete = nil
 	local color_ItemActive = imgui.ImVec4(0.20, 0.20, 0.20, 1.00)
@@ -5492,26 +5951,25 @@ function hall.cmd()
 				gui.Text(25, 45, 'и все команды внутри неё?', font[3])
 				imgui.PopStyleColor(1)
 				if gui.Button(u8'Удалить', {12, 70}, {103, 34}) then
-					if #cmd[1] > 0 then
-						for j = #cmd[1], 1, -1 do
-							if cmd[1][j].folder == NUM then
-								if #cmd[1][j].key[2] ~= 0 then
-
-								end
-								if cmd[1][j].cmd ~= '' and cmd[1][j].enabled~=false then
-									sampUnregisterChatCommand(cmd[1][j].cmd)
-								end
-								table.remove(cmd[1], j)
-							elseif cmd[1][j].folder > NUM then
-								cmd[1][j].folder = cmd[1][j].folder - 1
-							end
-						end
-					end
-					table.remove(cmd[2], NUM)
-					save_cmd()
-					add_cmd_in_all_cmd()
-					return_break = true
-					imgui.CloseCurrentPopup()
+                    local nextData=deepcopy(cmd)
+                    local removed={}
+                    for j=#nextData[1],1,-1 do
+                        local row=nextData[1][j]
+                        if row.folder==NUM then
+                            removed[#removed+1]=table.remove(nextData[1],j)
+                        elseif row.folder>NUM then row.folder=row.folder-1 end
+                    end
+                    table.remove(nextData[2],NUM)
+                    if save_cmd(nil,nextData) then
+                        cmd[1],cmd[2]=nextData[1],nextData[2]
+                        for _,row in ipairs(removed) do
+                            if row.cmd~='' and row.enabled~=false then sampUnregisterChatCommand(row.cmd) end
+                        end
+                        int_cmd.folder=1
+                        add_cmd_in_all_cmd()
+                        return_break=true
+                        imgui.CloseCurrentPopup()
+                    else hall.notify('Не удалось сохранить. Папка не удалена.',3000) end
 				end
 				if gui.Button(u8'Отмена', {126, 70}, {103, 34}) then
 					imgui.CloseCurrentPopup()
@@ -5599,24 +6057,11 @@ function hall.cmd()
 								cmd_start('', tostring(cmd[1][g].UID) .. cmd[1][g].cmd)
 							elseif bool_tm == 2 then
 								edit_tab_cmd = true
-								bl_cmd = deepcopy(cmd[1][g])
+								hall.commandSource=cmd[1][g];bl_cmd = deepcopy(cmd[1][g])
 								cmd_memory = bl_cmd.cmd
 								type_cmd = g
 							elseif bool_tm == 3 then
-								if #cmd[1][g].key[2] ~= 0 then
-
-									for ke = #all_keys, 1, -1 do
-										if table.concat(all_keys[ke], ' ') == table.concat(cmd[1][g].key[2], ' ') then
-											table.remove(all_keys, ke)
-										end
-									end
-								end
-								if cmd[1][g].cmd ~= '' and cmd[1][g].enabled~=false then
-									sampUnregisterChatCommand(cmd[1][g].cmd)
-								end
-								table.remove(cmd[1], g)
-								save_cmd()
-								add_cmd_in_all_cmd()
+                            to_delete=g
 								break
 							end
 							ps_y = ps_y + 22
@@ -5783,9 +6228,9 @@ function hall.cmd()
 		else
 			gui.FaText(arrow_l, 158 + pos_list_l+dy_l, fa.ANGLE_RIGHT, fa_font[3], imgui.ImVec4(0.50, 0.50, 0.50, 0.50))
 		end
-		if imgui.IsMouseReleased(0) then
+		if edit_name_folder and imgui.IsMouseReleased(0) then
 			edit_name_folder = false
-			save_cmd()
+            save_cmd()
 		end
 		if not edit_all_cmd then
 			imgui.SetCursorPos(imgui.ImVec2(plus_l, 153 + pos_list_l))
@@ -5879,8 +6324,7 @@ function hall.cmd()
 						local btn_play_x = 602 - (135 * slide_p)
 						imgui.SetCursorPos(imgui.ImVec2(btn_del_x, -39 + pl_y))
 						if imgui.InvisibleButton(u8'DEL_CMD '.. i, imgui.ImVec2(btn_w, 45)) then
-							cmd_del_i = i
-							imgui.OpenPopup(u8'Подтверждение удаления команды2' .. i)
+                            to_delete=i
 						end
 						
 						if imgui.IsItemActive() then
@@ -5891,7 +6335,7 @@ function hall.cmd()
 						imgui.SetCursorPos(imgui.ImVec2(btn_edit_x, -39 + pl_y))
 						if imgui.InvisibleButton(u8'EDIT_CMD '.. i, imgui.ImVec2(btn_w, 45)) then
 							edit_tab_cmd = true
-							bl_cmd = deepcopy(cmd[1][i])
+							hall.commandSource=cmd[1][i];bl_cmd = deepcopy(cmd[1][i])
 							cmd_memory = bl_cmd.cmd
 							type_cmd = i
 							an[12][2] = 0
@@ -5905,23 +6349,16 @@ function hall.cmd()
 						local cmd_enabled = cmd[1][i].enabled ~= false
 						imgui.SetCursorPos(imgui.ImVec2(btn_play_x, -39 + pl_y))
 						if imgui.InvisibleButton(u8'TOGGLE_CMD '.. i, imgui.ImVec2(btn_w, 45)) then
-                            local row = cmd[1][i]
-                            local previous = row.enabled
-                            row.enabled = not cmd_enabled
-                            if save_cmd() then
-                                cmd_enabled = row.enabled
-                                local name = row.cmd
-                                if name and name ~= '' then
-                                    if cmd_enabled then
-                                        local id = tostring(row.UID) .. name
-                                        sampRegisterChatCommand(name, function(arg) cmd_start(arg, id) end)
-                                    else sampUnregisterChatCommand(name) end
-                                end
-                                an[12][2], an[12][3] = 0, false
-                            else
-                                row.enabled = previous
-                                sampAddChatMessage('[SM] Не удалось сохранить команду.', 0xFF5345)
-                            end
+                            local row=cmd[1][i]
+                            local draft=deepcopy(row)
+                            draft.enabled=not cmd_enabled
+                            hall.commandSource=row
+                            local saved,reason=hall.saveDraft(i,draft)
+                            hall.commandSource=nil
+                            if saved then
+                                cmd_enabled=draft.enabled
+                                an[12][2],an[12][3]=0,false
+                            else hall.notify(reason,3500) end
                         end
 						if cmd_enabled then
 							if imgui.IsItemActive() then
@@ -5938,39 +6375,7 @@ function hall.cmd()
 						gui.FaText(btn_edit_x + (btn_w / 2) - 8, -25 + pl_y, fa.PEN_RULER, fa_font[4], imgui.ImVec4(0.90, 0.90, 0.90, slide_p))
 						gui.FaText(btn_play_x + (btn_w / 2) - 8, -25 + pl_y, fa.POWER_OFF, fa_font[4], imgui.ImVec4(0.90, 0.90, 0.90, slide_p))
 					end
-if imgui.BeginPopupModal(u8'Подтверждение удаления команды2' .. i, null, imgui.WindowFlags.AlwaysAutoResize + imgui.WindowFlags.NoMove + imgui.WindowFlags.NoTitleBar) then
 
-						imgui.SetCursorPos(imgui.ImVec2(3, 3))
-						if imgui.InvisibleButton(u8'##Закрыть окно удаления команды', imgui.ImVec2(34, 32)) then
-							imgui.CloseCurrentPopup()
-						end
-						imgui.SetCursorPos(imgui.ImVec2(16, 16))
-						local p = imgui.GetCursorScreenPos()
-						if imgui.IsItemHovered() then
-							imgui.GetWindowDrawList():AddCircleFilled(imgui.ImVec2(p.x - 0.4, p.y - 0.2), 7, imgui.GetColorU32Vec4(imgui.ImVec4(0.98, 0.32, 0.38 ,1.00)), 60)
-						else
-							imgui.GetWindowDrawList():AddCircleFilled(imgui.ImVec2(p.x - 0.4, p.y - 0.2), 7, imgui.GetColorU32Vec4(imgui.ImVec4(0.98, 0.42, 0.38 ,1.00)), 60)
-						end
-						gui.DrawLine({10, 31}, {346, 31}, cl.line)
-						imgui.PushFont(bold_font[1])
-						local calc_confirm = imgui.CalcTextSize(u8('Подтверждение'))
-						imgui.PopFont()
-						gui.Text(136 - (calc_confirm.x / 2), (31 - calc_confirm.y) / 2, 'Подтверждение', bold_font[1])
-						imgui.SetCursorPos(imgui.ImVec2(6, 40))
-						imgui.BeginChild(u8'Подтверждение удаления команды ', imgui.ImVec2(261, 90), false, imgui.WindowFlags.NoScrollbar)
-						
-						gui.commandFit(12,5,237,'Вы уверены, что хотите',font[3],nil,.5)
-						gui.commandFit(12,23,237,'удалить команду?',font[3],nil,.5)
-						if gui.Button(u8'Удалить', {12, 50}, {111, 34}) then
-							to_delete = cmd_del_i
-							imgui.CloseCurrentPopup()
-						end
-						if gui.Button(u8'Отмена', {138, 50}, {111, 34}) then
-							imgui.CloseCurrentPopup()
-						end
-						imgui.EndChild()
-						imgui.EndPopup()
-					end
 						
 					local slide_p = 0
 					if an[12][1] == i then
@@ -6090,27 +6495,7 @@ if imgui.BeginPopupModal(u8'Подтверждение удаления кома
 				
 				::continue_cmd_loop::
 			end
-			if to_delete then
-				if cmd[1][to_delete] then
-					if #cmd[1][to_delete].key[2] ~= 0 then
 
-						for ke = #all_keys, 1, -1 do
-							if table.concat(all_keys[ke], ' ') == table.concat(cmd[1][to_delete].key[2], ' ') then
-								table.remove(all_keys, ke)
-								break
-							end
-						end
-					end
-					if cmd[1][to_delete].cmd ~= '' and cmd[1][to_delete].enabled~=false then
-						sampUnregisterChatCommand(cmd[1][to_delete].cmd)
-					end
-					table.remove(cmd[1], to_delete)
-					an[12][2] = 0
-					an[12][3] = false
-					save_cmd()
-					add_cmd_in_all_cmd()
-				end
-			end
 			imgui.Dummy(imgui.ImVec2(0, 20))
 		end
 		
@@ -6142,10 +6527,10 @@ if imgui.BeginPopupModal(u8'Подтверждение удаления кома
 		gui.Text(26, 64, 'Описание', font[3])
 		bl_cmd.desc = gui.InputText({191, 66}, 200, bl_cmd.desc, u8'Описание команды', 150, u8'Введите описание команды')
 		gui.DrawLine({16, 91}, {412, 91}, cl.line)
-        gui.Text(26, 102, 'Запуск через чат или меню команд', font[3])
+        gui.fit(26,102,375,'Запуск через чат или меню команд',font[3],cl.cardNote)
 		gui.Text(438, 26, 'Доступ к команде', font[3])
 		bl_cmd.rank = gui.Counter({799, 26}, u8'С ' .. bl_cmd.rank .. u8' ранга', bl_cmd.rank, 1, 10, u8'Доступ ранга для команды')
-		gui.DrawLine({428, 56}, {824, 56}, cl.line)
+		gui.DrawLine({428, 53}, {824, 53}, cl.line)
 		gui.Text(438, 64, 'Папка хранения', font[3])
 		local table_all_folder = {}
 		for f = 1, #cmd[2] do
@@ -6866,13 +7251,13 @@ if imgui.BeginPopupModal(u8'Подтверждение удаления кома
 								bl_cmd.act[i][3][1] = gui.InputText({139 + if_disp, 331 + pxl}, 120, bl_cmd.act[i][3][1], u8'Имя аргумента ' .. i, 20, u8'Имя аргумента', 'esp')
 								gui.Text(389 + if_disp, 329 + pxl, 'Значение', font[3])
 								bl_cmd.act[i][3][2] = gui.InputText({467 + if_disp, 331 + pxl}, 336 - if_disp, bl_cmd.act[i][3][2], u8'Значение равенства arg' .. i, 500, u8'Значение')
-								bl_cmd.act[i][5] = gui.ListTableMove({700, 295 + pxl}, {u8'Равно', u8'Больше', u8'Не меньше', u8'Меньше', u8'Не больше', u8'Не равно'}, bl_cmd.act[i][5], 'Select Equality Values Arg' .. i)
+								bl_cmd.act[i][5] = gui.ListTableMove({700, 295 + pxl}, {u8'Аргумент равен', u8'Аргумент больше значения', u8'Аргумент не меньше значения', u8'Аргумент меньше значения', u8'Аргумент не больше значения', u8'Аргумент не равен значению'}, bl_cmd.act[i][5], 'Select Equality Values Arg' .. i)
 							elseif bl_cmd.act[i][2] == 4 then
 								gui.Text(26 + if_disp, 329 + pxl, 'Имя переменной', font[3])
 								bl_cmd.act[i][3][1] = gui.InputText({151 + if_disp, 331 + pxl}, 120, bl_cmd.act[i][3][1], u8'Имя переменной ' .. i, 20, u8'Имя переменной', 'esp')
 								gui.Text(389 + if_disp, 329 + pxl, 'Значение', font[3])
 								bl_cmd.act[i][3][2] = gui.InputText({467 + if_disp, 331 + pxl}, 336 - if_disp, bl_cmd.act[i][3][2], u8'Значение равенства var' .. i, 500, u8'Значение')
-								bl_cmd.act[i][5] = gui.ListTableMove({700, 295 + pxl}, {u8'Равно', u8'Больше', u8'Не меньше', u8'Меньше', u8'Не больше', u8'Не равно'}, bl_cmd.act[i][5], 'Select Equality Values Var' .. i)
+								bl_cmd.act[i][5] = gui.ListTableMove({700, 295 + pxl}, {u8'Переменная равна', u8'Переменная больше значения', u8'Переменная не меньше значения', u8'Переменная меньше значения', u8'Переменная не больше значения', u8'Переменная не равна значению'}, bl_cmd.act[i][5], 'Select Equality Values Var' .. i)
 							end
 						end
 					end
@@ -7200,6 +7585,140 @@ if imgui.BeginPopupModal(u8'Подтверждение удаления кома
 		tags_in_cmd()
 		imgui.EndChild()
 	end
+    if not edit_tab_cmd and not edit_all_cmd and hall.showRecordDelete(false,{to_delete},to_delete~=nil,'Single') then
+        an[12][2],an[12][3]=0,false
+    end
+end
+
+-- Memo commands are owned only after successful registration.
+hall.memoOwners={}
+function hall.releaseNote(row)
+    local alias=row.cmd or ''
+    if alias~='' and hall.memoOwners[alias:lower()]==row then
+        sampUnregisterChatCommand(alias)
+        hall.memoOwners[alias:lower()]=nil
+    end
+end
+
+function hall.bindNote(row)
+    local alias=row.cmd or ''
+    if alias=='' then return true end
+    local lower=alias:lower()
+    if hall.memoOwners[lower] or neoNative.flag('sampIsChatCommandDefined',alias)
+        or (alias~=lower and neoNative.flag('sampIsChatCommandDefined',lower)) then
+        return false,'Команда уже занята другим скриптом.'
+    end
+    local ok,result=neoNative.try('sampRegisterChatCommand',alias,function()
+        local owner=hall.memoOwners[lower]
+        if owner then hall.openNote(owner,true) end
+    end)
+    if not ok or result==false then return false,'Не удалось зарегистрировать команду.' end
+    hall.memoOwners[lower]=row
+    return true
+end
+
+function hall.initNotes()
+    local used,changed={},false
+    for _,row in ipairs(setting.shp) do
+        if not row.UID or used[tostring(row.UID)] then
+            repeat row.UID=math.random(100,95000000) until not used[tostring(row.UID)]
+            changed=true
+        end
+        used[tostring(row.UID)]=true
+        row.cmd=row.cmd or ''
+        if row.cmd~='' and not hall.commandOccupied(row.cmd,row) then
+            local ok,reason=hall.bindNote(row)
+            if not ok then sampAddChatMessage('[SH] /'..row.cmd..' — '..reason,0xFF5345) end
+        end
+    end
+    if changed then queueSettingsSave() end
+end
+
+function hall.openNote(row,toggle)
+    if toggle and windows.shpora[0] and hall.noteShown==row then
+        windows.shpora[0]=false
+    else
+        hall.noteShown=row
+        text_shpora=(row.text or ''):gsub('\r\n','\n'):gsub('\r','\n')
+        hall.resetNoteScroll=true
+        windows.shpora[0]=true
+    end
+    if hall.winter.resetExtra then hall.winter.resetExtra('Shpora') end
+end
+
+function hall.finishNote()
+    edit_tab_shpora=false
+    num_shpora=0
+    gui.shporaBuf,gui.shporaBufOwner,gui.noteFields=nil,nil,nil
+    hall.noteSource,hall.noteUID=nil,nil
+end
+
+function hall.saveNote(index,draft)
+    local rows=setting.shp
+    local prev=rows[index]
+    if index<1 or index>#rows+1 or prev~=hall.noteSource or not draft.UID
+        or draft.UID~=hall.noteUID or (prev and prev.UID~=draft.UID) then
+        return false,'Список изменился. Откройте шпаргалку заново.'
+    end
+    for i,row in ipairs(rows) do
+        if i~=index and tostring(row.UID)==tostring(draft.UID) then
+            return false,'Идентификатор шпаргалки уже занят.'
+        end
+    end
+    local nextRow=deepcopy(draft)
+    local alias=nextRow.cmd or ''
+    if #alias>29 or not alias:match('^[A-Za-z0-9_]*$') then
+        return false,'Допустимы латинские буквы, цифры и знак _.'
+    end
+    local old=prev and prev.cmd or ''
+    if alias:lower()==old:lower() then alias=old end
+    nextRow.cmd=alias
+    local keep=alias~='' and alias==old and prev and hall.memoOwners[alias:lower()]==prev
+    if alias~='' and not keep then
+        if hall.commandOccupied(alias,prev) then return false,'Команда уже занята в StateHelper.' end
+        local ok,reason=hall.bindNote(nextRow)
+        if not ok then return false,reason end
+    end
+    rows[index]=nextRow
+    local ok,saved=pcall(save)
+    if not ok or not saved then
+        rows[index]=prev
+        if not keep then hall.releaseNote(nextRow) end
+        return false,'Не удалось записать Settings.json. Повторите попытку.'
+    end
+    if keep then hall.memoOwners[alias:lower()]=nextRow
+    elseif prev then hall.releaseNote(prev) end
+    if prev and hall.noteShown==prev and windows.shpora[0] then hall.openNote(nextRow,false) end
+    add_cmd_in_all_cmd()
+    return true
+end
+
+function hall.noteCaption(row,x,y)
+    local name=(row.name or ''):gsub('%s+',' '):match('^%s*(.-)%s*$')
+    if name=='' then name=u8'Без названия' end
+    imgui.PushFont(bold_font[1])
+    local lines={}
+    while #lines<2 and imgui.CalcTextSize(name).x>174 do
+        local last,space=0,nil
+        for i=1,#name do
+            local b=name:byte(i+1)
+            if not b or b<128 or b>=192 then
+                if imgui.CalcTextSize(name:sub(1,i)).x>174 then break end
+                last=i
+                if name:byte(i)==32 then space=i end
+            end
+        end
+        local cut=space or last
+        if cut==0 then break end
+        lines[#lines+1]=name:sub(1,cut):gsub('%s+$','')
+        name=name:sub(cut+1):gsub('^%s+','')
+    end
+    lines[#lines+1]=imgui.fitText(name,174)
+    for i,line in ipairs(lines) do
+        imgui.SetCursorPos(imgui.ImVec2(x+26,y+91-(#lines-i)*19))
+        imgui.TextUnformatted(line)
+    end
+    imgui.PopFont()
 end
 
 function hall.shpora()
@@ -7241,17 +7760,17 @@ function hall.shpora()
 		gui.DrawBox({16, 16}, {396, 71}, cl.tab, cl.line, 7, 15)
 		gui.DrawBox({428, 16}, {396, 71}, cl.tab, cl.line, 7, 15)
 		gui.DrawLine({16, 51}, {412, 51}, cl.line)
-		gui.DrawLine({428, 51}, {824, 51}, cl.line)
+
 		
 		gui.commandFit(26,25,149,'Название')
 		gui.commandFit(26,61,149,'Команда')
 		if focusName then imgui.SetKeyboardFocusHere() end
 		shpora_bool.name = gui.InputText({191, 26}, 200, shpora_bool.name, u8'Название шпаргалки', 250, u8'Введите имя шпаргалки')
-		shpora_bool.cmd = gui.InputText({191, 63}, 200, shpora_bool.cmd, u8'Установка команды шпоре', 30, u8'Введите команду', 'en')
+		shpora_bool.cmd = gui.InputText({191, 63}, 200, shpora_bool.cmd, u8'Установка команды шпоре', 30, u8'Введите команду', 'esp')
 		
-		gui.commandFit(438,61,130,'Значок карточки')
-		gui.FaText(585, 60, all_icon_shpora[shpora_bool.icon], fa_font[4])
-		if gui.Button(u8'Выбрать...', {713, 57}, {100, 25}) then
+        gui.commandFit(438,43,151,'Значок карточки')
+        gui.FaText(606,42,all_icon_shpora[shpora_bool.icon],fa_font[4])
+        if gui.Button(u8'Выбрать...', {699,34}, {114,35}) then
 			imgui.OpenPopup(u8'Установить значок карточки в шпорах')
 		end
 		
@@ -7332,20 +7851,19 @@ function hall.shpora()
 		
 		imgui.SetCursorPos(imgui.ImVec2(21, noteY+5))
         if not gui.shporaBuf or gui.shporaBufOwner~=shpora_bool then
-            gui.shporaBuf=imgui.textBuffer(512000,shpora_bool.text or '')
+            gui.shporaBuf=imgui.textBuffer(math.max(512000,#(shpora_bool.text or "")+1),shpora_bool.text or '')
             gui.shporaBufOwner=shpora_bool
         end
         local text_multiline=gui.shporaBuf
 		imgui.PushStyleColor(imgui.Col.FrameBg, imgui.ImVec4(0.50, 0.50, 0.50, 0.00))
 		imgui.PushStyleVarVec2(imgui.StyleVar.FramePadding, imgui.ImVec2(5, 5))
 		imgui.PushFont(font[3])
-		imgui.InputTextMultiline('##Окно ввода текста шпаргалки', text_multiline, ffi.sizeof(text_multiline), imgui.ImVec2(803, textH))
+		local changed=imgui.InputTextMultiline('##Окно ввода текста шпаргалки', text_multiline, ffi.sizeof(text_multiline), imgui.ImVec2(803, textH))
 		imgui.PopStyleColor()
 		imgui.PopStyleVar(1)
 		imgui.PopFont()
-		shpora_bool.text = ffi.string(text_multiline)
-		
-		if ffi.string(text_multiline) == '' then
+        if changed then shpora_bool.text=ffi.string(text_multiline) end
+        if shpora_bool.text=='' then
 			imgui.PushFont(font[3])
 			imgui.SetCursorPos(imgui.ImVec2(26, noteY+10))
 			if setting.cl == 'Black' then
@@ -7367,18 +7885,14 @@ function hall.shpora()
 					gui.Draw({16 + x_sp, 16 + y_sp}, {196, 100}, imgui.ImVec4(color_shp[setting.shp[i].color + 1][1], color_shp[setting.shp[i].color + 1][2], color_shp[setting.shp[i].color + 1][3], 1.00), 10, 15)
 					imgui.SetCursorPos(imgui.ImVec2(16 + x_sp, 16 + y_sp))
 					if imgui.InvisibleButton(u8'##Открыть для просмотра шпоры ' .. i, imgui.ImVec2(156, 100)) then
-						show_shpora = i
-						text_shpora = setting.shp[i].text
-						windows.shpora[0] = true
+                        hall.openNote(setting.shp[i],false)
 					end
 					if imgui.IsItemActive() then
 						gui.Draw({16 + x_sp, 16 + y_sp}, {196, 100}, imgui.ImVec4(color_shp[setting.shp[i].color + 1][1], color_shp[setting.shp[i].color + 1][2] - 0.10, color_shp[setting.shp[i].color + 1][3], 1.00), 10, 15)
 					end
 					imgui.SetCursorPos(imgui.ImVec2(172 + x_sp, 56 + y_sp))
 					if imgui.InvisibleButton(u8'##Открыть для просмотра шпоры 2' .. i, imgui.ImVec2(40, 60)) then
-						show_shpora = i
-						text_shpora = setting.shp[i].text
-						windows.shpora[0] = true
+                        hall.openNote(setting.shp[i],false)
 					end
 					if imgui.IsItemActive() then
 						gui.Draw({16 + x_sp, 16 + y_sp}, {196, 100}, imgui.ImVec4(color_shp[setting.shp[i].color + 1][1], color_shp[setting.shp[i].color + 1][2] - 0.10, color_shp[setting.shp[i].color + 1][3], 1.00), 10, 15)
@@ -7393,6 +7907,7 @@ function hall.shpora()
 					if imgui.InvisibleButton(u8'##Открыть для редактирования шпоры ' .. i, imgui.ImVec2(30, 30)) then
 						edit_tab_shpora = true
 						shpora_bool = deepcopy(setting.shp[i])
+                        hall.noteSource=setting.shp[i];hall.noteUID=shpora_bool.UID
 						num_shpora = i
 						cmd_memory_shpora = setting.shp[i].cmd
 					end
@@ -7401,12 +7916,7 @@ function hall.shpora()
 					end
 					gui.FaText(180 + x_sp, 28 + y_sp, fa.ELLIPSIS, fa_font[5], imgui.ImVec4(1.00, 1.00, 1.00, 1.00))
 					imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1.00, 1.00, 1.00, 1.00))
-					if setting.shp[i].name ~= '' then
-						local wrapped_text, newline_count = wrapText(u8:decode(setting.shp[i].name), 21, 63)
-						gui.Text(26 + x_sp, 91 + y_sp - (newline_count * 17), wrapped_text, bold_font[1])
-					else
-						gui.Text(26 + x_sp, 91 + y_sp, 'Без названия', bold_font[1])
-					end
+                    hall.noteCaption(setting.shp[i],x_sp,y_sp)
 					imgui.PopStyleColor(1)
 					imgui.Dummy(imgui.ImVec2(0, 19))
 					
@@ -7448,12 +7958,7 @@ function hall.shpora()
 					gui.FaText(26 + x_sp, 26 + y_sp, all_icon_shpora[setting.shp[i].icon], fa_font[5], imgui.ImVec4(1.00, 1.00, 1.00, 1.00))
 					imgui.SetCursorPos(imgui.ImVec2(16 + x_sp, 16 + y_sp))
 					imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1.00, 1.00, 1.00, 1.00))
-					if setting.shp[i].name ~= '' then
-						local wrapped_text, newline_count = wrapText(u8:decode(setting.shp[i].name), 21, 63)
-						gui.Text(26 + x_sp, 91 + y_sp - (newline_count * 17), wrapped_text, bold_font[1])
-					else
-						gui.Text(26 + x_sp, 91 + y_sp, 'Без названия', bold_font[1])
-					end
+                    hall.noteCaption(setting.shp[i],x_sp,y_sp)
 					imgui.PopStyleColor(1)
 					imgui.Dummy(imgui.ImVec2(0, 19))
 					
@@ -7479,6 +7984,38 @@ function hall.shpora()
 	imgui.EndChild()
 end
 
+function hall.depReceive(line)
+    if not line:match('^%s*%[[Dd]%].-%[%d+%]%s*:') then return end
+    if #dep_history>=100 then table.remove(dep_history,1) end
+    dep_history[#dep_history+1]=u8(line)
+    hall.depDirty=true
+end
+
+function hall.sendDepartment()
+    local body=dep_text:match('^/d%s+(.+)$')
+    if not body or not body:find('%S') or dep_text:find('%c') or
+        dep_text:gsub('%s+$','')==(hall.depPrefix or ''):gsub('%s+$','') then
+        hall.notify('[SH] Введите сообщение в департамент.',3000)
+        return
+    end
+    if setting.dep_off then hall.notify('[SH] Команда /d отключена в настройках.',3000);return end
+    local ok,result
+    if isSampAvailable() then
+        local line=u8:decode(dep_text)
+        local previous=nativeDiagOutput
+        nativeDiagOutput=true
+        ok,result=neoNative.try('sampSendChat',line)
+        nativeDiagOutput=previous
+    end
+    if not ok or result==false or result==0 then
+        hall.notify('[SH] Не удалось отправить сообщение. Черновик сохранён.',3000)
+        return
+    end
+    return_mes_dep=dep_text
+    dep_text=''
+    update_text_dep()
+end
+
 function hall.dep()
 	local color_ItemActive = imgui.ImVec4(0.20, 0.20, 0.20, 1.00)
 	local color_ItemHovered = imgui.ImVec4(0.24, 0.24, 0.24, 1.00)
@@ -7499,14 +8036,14 @@ function hall.dep()
 		local bool_dep_my_tag = setting.my_tag_dep
 		setting.my_tag_dep = gui.InputText({135, 66}, 200, setting.my_tag_dep, u8'Мой тег в рацию', 230, u8'Введите тег')
 		if setting.my_tag_dep ~= bool_dep_my_tag then
-			save()
+			queueSettingsSave()
 			update_text_dep()
 		end
 		gui.fit(370,64,210,'Тег адресата')
 		local bool_dep_alien_tag = setting.alien_tag_dep
 		setting.alien_tag_dep = gui.InputText({598, 66}, 200, setting.alien_tag_dep, u8'Тег к обращаемому', 230, u8'Введите тег')
 		if setting.alien_tag_dep ~= bool_dep_alien_tag then
-			save()
+			queueSettingsSave()
 			update_text_dep()
 		end
 	elseif setting.adress_format_dep == 3 then
@@ -7514,7 +8051,7 @@ function hall.dep()
 		local bool_dep_alien_tag = setting.alien_tag_dep
 		setting.alien_tag_dep = gui.InputText({264, 66}, 300, setting.alien_tag_dep, u8'Тег к обращаемому', 230, u8'Введите тег')
 		if setting.alien_tag_dep ~= bool_dep_alien_tag then
-			save()
+			queueSettingsSave()
 			update_text_dep()
 		end
 	elseif setting.adress_format_dep == 4 then
@@ -7522,21 +8059,21 @@ function hall.dep()
 		local bool_dep_my_tag = setting.my_tag_dep
 		setting.my_tag_dep = gui.InputText({130, 66}, 116, setting.my_tag_dep, u8'Мой тег в рацию', 230, u8'Введите Ваш тег')
 		if setting.my_tag_dep ~= bool_dep_my_tag then
-			save()
+			queueSettingsSave()
 			update_text_dep()
 		end
 		gui.fit(272,64,63,'Волна')
 		local bool_dep_wave_tag	= setting.wave_tag_dep
 		setting.wave_tag_dep = gui.InputText({350, 66}, 95, setting.wave_tag_dep, u8'Волна в рацию', 230, u8'Частота')
 		if setting.wave_tag_dep ~= bool_dep_wave_tag then
-			save()
+			queueSettingsSave()
 			update_text_dep()
 		end
 		gui.fit(470,64,186,'Тег адресата')
 		local bool_dep_alien_tag = setting.alien_tag_dep
 		setting.alien_tag_dep = gui.InputText({671, 66}, 127, setting.alien_tag_dep, u8'Тег к обращаемому', 230, u8'Введите тег')
 		if setting.alien_tag_dep ~= bool_dep_alien_tag then
-			save()
+			queueSettingsSave()
 			update_text_dep()
 		end
 	end
@@ -7562,9 +8099,9 @@ function hall.dep()
 			gui.Text(37, 324, tostring(dep_var), bold_font[1])
 		end
 		local bool_dep_blanks = setting.blanks_dep[dep_var]
-		setting.blanks_dep[dep_var] = gui.InputText({81, 326}, 601, setting.blanks_dep[dep_var], u8'Текст заготовки в департаменте', 230, u8'Введите заготовленный текст')
+		setting.blanks_dep[dep_var] = gui.InputText({81, 326}, 601, setting.blanks_dep[dep_var], u8'Текст заготовки в департаменте', 1024, u8'Введите заготовленный текст')
 		if setting.blanks_dep[dep_var] ~= bool_dep_blanks then
-			save()
+			queueSettingsSave()
 		end
 		if gui.Button(u8'Добавить', {708, 319}, {100, 27}) then
 			dep_text = dep_text .. setting.blanks_dep[dep_var]
@@ -7573,9 +8110,9 @@ function hall.dep()
 	else
 		gui.Text(42, 324, '-', bold_font[1])
 		if return_mes_dep == '' then
-			dep_text, ret_bool = gui.InputText({81, 326}, 601, dep_text, u8'Текст в департамент', 230, u8'Введите текст')
+			dep_text, ret_bool = gui.InputText({81, 326}, 601, dep_text, u8'Текст в департамент', math.max(1024,#dep_text+1), u8'Введите текст')
 		else
-			dep_text, ret_bool = gui.InputText({81, 326}, 581, dep_text, u8'Текст в департамент', 230, u8'Введите текст')
+			dep_text, ret_bool = gui.InputText({81, 326}, 581, dep_text, u8'Текст в департамент', math.max(1024,#dep_text+1), u8'Введите текст')
 			imgui.PushFont(fa_font[4])
 			imgui.PushStyleColor(imgui.Col.Text, cl.def)
 			imgui.SetCursorPos(imgui.ImVec2(682, 324))
@@ -7594,9 +8131,7 @@ function hall.dep()
 			
 		end
 		if gui.Button(u8'Отправить', {708, 319}, {100, 27}) or ret_bool then
-			sampSendChat(u8:decode(dep_text))
-			return_mes_dep = dep_text
-			update_text_dep()
+            hall.sendDepartment()
 		end
 	end
 	
@@ -7614,38 +8149,87 @@ function hall.dep()
 	end
 	
 	imgui.SetCursorPos(imgui.ImVec2(16, 130))
-	imgui.BeginChild(u8'Чат департамента', imgui.ImVec2(808, 181), false, imgui.WindowFlags.NoScrollbar + imgui.WindowFlags.NoScrollWithMouse)
-	imgui.SetScrollY(imgui.GetScrollMaxY())
-	
-	if #dep_history > 30 then
-		for i = 1, #dep_history - 20 do
-			table.remove(dep_history, 1)
-		end
-	end
-	if #dep_history ~= 0 then
-		start_index = math.max(#dep_history - 19, 1)
-		for i = start_index, #dep_history do
-			imgui.PushFont(font[3])
-			imgui.SetCursorPos(imgui.ImVec2(10, 10 + ((i - 1) * 20)))
-			if setting.cl == 'Black' then
-				imgui.TextColored(imgui.ImVec4(0.16, 0.65, 0.99, 1.00), u8(dep_history[i]))
-			else
-				imgui.TextColored(imgui.ImVec4(0.00, 0.35, 0.58, 1.00), dep_history[i])
-			end
-			imgui.PopFont()
-		end
-	end
-	imgui.Dummy(imgui.ImVec2(0, 8))
+    local visible=imgui.BeginChild(u8'Чат департамента',imgui.ImVec2(808,181),false,imgui.WindowFlags.NoMove)
+    if visible and hall.depBottomPending then
+        imgui.SetScrollY(imgui.GetScrollMaxY())
+        hall.depBottomPending=hall.depBottomPending>1 and hall.depBottomPending-1 or nil
+    end
+    local follow=imgui.GetScrollMaxY()-imgui.GetScrollY()<3
+    if visible and #dep_history>0 then
+        imgui.PushFont(font[3])
+        imgui.PushStyleColor(imgui.Col.Text,setting.cl=='Black' and imgui.ImVec4(.16,.65,.99,1) or imgui.ImVec4(0,.35,.58,1))
+        imgui.SetCursorPos(imgui.ImVec2(10,10))
+        imgui.PushTextWrapPos(780)
+        if hall.depDirty then hall.depLog=table.concat(dep_history,'\n') end
+        imgui.TextUnformatted(hall.depLog or '')
+        imgui.PopTextWrapPos()
+        imgui.PopStyleColor()
+        imgui.PopFont()
+        imgui.Dummy(imgui.ImVec2(0,8))
+        if follow and hall.depDirty then hall.depBottomPending=3 end
+        hall.depDirty=false
+    end
 	imgui.EndChild()
 	
 	local bool_adress_format = setting.adress_format_dep
 	setting.adress_format_dep = gui.ListTableMove({789, 26}, {u8'[ЛСМЦ] - [ЛСПД]:', u8'[ЛСМЦ] to [ЛСПД]:', u8'к ЛСПД,', u8'[Больница ЛС] - [100,3] - [Полиция ЛС]:', u8'[Больница ЛС] з.к. [ФБР]:'}, setting.adress_format_dep, 'Select Adress Format Departament')
 	if setting.adress_format_dep ~= bool_adress_format then
-		save()
+		queueSettingsSave()
 		update_text_dep()
 	end
 		
 	imgui.EndChild()
+end
+
+function hall.sobCurrent(c)
+    return c==sob_info and not c.cancelled and c.id and c.nick and c.nick~=''
+        and sampIsPlayerConnected(c.id) and sampGetPlayerNickname(c.id)==c.nick
+end
+
+function hall.interviewChat(height)
+    local c=sob_info
+    if imgui.BeginChild(u8'Чат собеседования',imgui.ImVec2(808,height),false,imgui.WindowFlags.NoMove) then
+        if c.bottom then
+            imgui.SetScrollY(imgui.GetScrollMaxY())
+            c.bottom=c.bottom>1 and c.bottom-1 or nil
+        end
+        if c.dirty and imgui.GetScrollMaxY()-imgui.GetScrollY()<3 then c.bottom=3 end
+        c.dirty=false
+        imgui.PushFont(font[3])
+        local y=8
+        local scale=imgui.getEffectiveScale()
+        if c.layoutScale~=scale then c.layouts={};c.layoutScale=scale end
+        local scroll=imgui.GetScrollY()
+        for _,msg in ipairs(c.history) do
+            local cached=c.layouts[msg]
+            if cached and (y+cached<scroll or y>scroll+height) then y=y+cached
+            else
+            local start=y
+            local x=10
+            local ink=cl.text
+            for part,hex in (msg..'{000000}'):gmatch('(.-){(%x%x%x%x%x%x)}') do
+                for word in part:gmatch('%S+%s*') do
+                    local width=imgui.CalcTextSize(word).x
+                    if x>10 and x+width>780 then x=10;y=y+20 end
+                    imgui.SetCursorPos(imgui.ImVec2(x,y))
+                    imgui.PushStyleColor(imgui.Col.Text,ink)
+                    imgui.PushTextWrapPos(780)
+                    imgui.TextUnformatted(word)
+                    imgui.PopTextWrapPos()
+                    imgui.PopStyleColor()
+                    if width>770 then y=imgui.GetCursorPos().y;x=10 else x=x+width end
+                end
+                ink=imgui.ImVec4(tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5),16)/255,1)
+            end
+            if x>10 then y=y+20 end
+            c.layouts[msg]=y-start
+            end
+        end
+        imgui.SetCursorPos(imgui.ImVec2(10,y))
+        imgui.Dummy(imgui.ImVec2(0,8))
+        imgui.PopFont()
+    end
+    imgui.EndChild()
 end
 
 function hall.sob()
@@ -7670,6 +8254,7 @@ function hall.sob()
 				local candidate_id=tonumber(id_sobes)
 				if candidate_id and candidate_id%1==0 and candidate_id>=0 and candidate_id<=1003 and candidate_id~=tonumber(my.id) and sampIsPlayerConnected(candidate_id) then
                     run_sob=true
+                    text_sob_chat='';wait_book={0,false}
 					sob_info = {
 						exp = -1,
 						law = -1,
@@ -7701,11 +8286,11 @@ function hall.sob()
 		gui.fit(26,102,593,'Минимальный уровень игрока для вступления')
 		local bool_save_input1 = setting.sob.min_exp
 		setting.sob.min_exp = gui.InputText({673, 104}, 70, setting.sob.min_exp, u8'Мин exp игрока', 3, u8'Число', 'num',nil,nil,3)
-		if setting.sob.min_exp ~= bool_save_input1 then save() end
+		if setting.sob.min_exp ~= bool_save_input1 then queueSettingsSave() end
 		imgui.SetCursorPos(imgui.ImVec2(783, 98))
 		if gui.Switch(u8'##Мин exp игрока функция', setting.sob.auto_exp) then
 			setting.sob.auto_exp = not setting.sob.auto_exp
-			save()
+			queueSettingsSave()
 		end
 		if setting.sob.min_exp == '' and setting.sob.auto_exp then
 			gui.FaText(632, 100, fa.OCTAGON_EXCLAMATION, fa_font[5], imgui.ImVec4(1.00, 0.07, 0.00, 1.00))
@@ -7713,11 +8298,11 @@ function hall.sob()
 		gui.fit(26,140,593,'Минимальная законопослушность для вступления')
 		local bool_save_input2 = setting.sob.min_law
 		setting.sob.min_law = gui.InputText({673, 142}, 70, setting.sob.min_law, u8'Мин law игрока', 3, u8'Число', 'num',nil,nil,3)
-		if setting.sob.min_law ~= bool_save_input2 then save() end
+		if setting.sob.min_law ~= bool_save_input2 then queueSettingsSave() end
 		imgui.SetCursorPos(imgui.ImVec2(783, 136))
 		if gui.Switch(u8'##law игрока функция', setting.sob.auto_law) then
 			setting.sob.auto_law = not setting.sob.auto_law
-			save()
+			queueSettingsSave()
 		end
 		if setting.sob.min_law == '' and setting.sob.auto_law then
 			gui.FaText(632, 138, fa.OCTAGON_EXCLAMATION, fa_font[5], imgui.ImVec4(1.00, 0.07, 0.00, 1.00))
@@ -7725,11 +8310,11 @@ function hall.sob()
 		gui.fit(26,178,593,'Допустимый уровень наркозависимости для вступления')
 		local bool_save_input3 = setting.sob.min_narko
 		setting.sob.min_narko = gui.InputText({673, 180}, 70, setting.sob.min_narko, u8'Мин narko игрока', 4, u8'Число', 'num',nil,nil,3)
-		if setting.sob.min_narko ~= bool_save_input3 then save() end
+		if setting.sob.min_narko ~= bool_save_input3 then queueSettingsSave() end
 		imgui.SetCursorPos(imgui.ImVec2(783, 174))
 		if gui.Switch(u8'##narko игрока функция', setting.sob.auto_narko) then
 			setting.sob.auto_narko = not setting.sob.auto_narko
-			save()
+			queueSettingsSave()
 		end
 		if setting.sob.min_narko == '' and setting.sob.auto_narko then
 			gui.FaText(632, 176, fa.OCTAGON_EXCLAMATION, fa_font[5], imgui.ImVec4(1.00, 0.07, 0.00, 1.00))
@@ -7738,49 +8323,49 @@ function hall.sob()
         imgui.SetCursorPos(imgui.ImVec2(783,212))
         if gui.Switch('##sobMedicalCardValidity',setting.sob.auto_card_validity~=false) then
             setting.sob.auto_card_validity=setting.sob.auto_card_validity==false
-            save()
+            queueSettingsSave()
         end
 		gui.fit(26,254,730,'Автоматически проверять состояние здоровья в мед. карте игрока')
 		imgui.SetCursorPos(imgui.ImVec2(783, 250))
 		if gui.Switch(u8'##med игрока функция', setting.sob.auto_med) then
 			setting.sob.auto_med = not setting.sob.auto_med
-			save()
+			queueSettingsSave()
 		end
 		gui.fit(26,292,730,'Автоматически проверять, есть ли игрок в чёрном списке организации')
 		imgui.SetCursorPos(imgui.ImVec2(783, 288))
 		if gui.Switch(u8'##blacklist игрока функция', setting.sob.auto_blacklist) then
 			setting.sob.auto_blacklist = not setting.sob.auto_blacklist
-			save()
+			queueSettingsSave()
 		end
 		gui.fit(26,330,730,'Автоматически проверять наличие военного билета и повестки')
 		imgui.SetCursorPos(imgui.ImVec2(783, 326))
 		if gui.Switch(u8'##ticket игрока функция', setting.sob.auto_ticket) then
 			setting.sob.auto_ticket = not setting.sob.auto_ticket
-			save()
+			queueSettingsSave()
 		end
 		gui.fit(26,368,730,'Автоматически проверять наличие лицензии на авто')
 		imgui.SetCursorPos(imgui.ImVec2(783, 364))
 		if gui.Switch(u8'##car игрока функция', setting.sob.auto_car) then
 			setting.sob.auto_car = not setting.sob.auto_car
-			save()
+			queueSettingsSave()
 		end
 		gui.fit(26,406,730,'Автоматически проверять наличие лицензии на мото')
 		imgui.SetCursorPos(imgui.ImVec2(783, 402))
 		if gui.Switch(u8'##moto игрока функция', setting.sob_moto_lic) then
 			setting.sob_moto_lic = not setting.sob_moto_lic
-			save()
+			queueSettingsSave()
 		end
 		gui.fit(26,444,730,'Автоматически проверять наличие лицензии на оружие')
 		imgui.SetCursorPos(imgui.ImVec2(783, 440))
 		if gui.Switch(u8'##gun игрока функция', setting.sob.auto_gun) then
 			setting.sob.auto_gun = not setting.sob.auto_gun
-			save()
+			queueSettingsSave()
 		end
 		gui.fit(26,482,730,'Автоматически проверять, состоит ли игрок в организации')
 		imgui.SetCursorPos(imgui.ImVec2(783, 478))
 		if gui.Switch(u8'##org игрока функция', setting.sob.auto_org) then
 			setting.sob.auto_org = not setting.sob.auto_org
-			save()
+			queueSettingsSave()
 		end
 
 		
@@ -7796,14 +8381,14 @@ function hall.sob()
 		imgui.SetCursorPos(imgui.ImVec2(783, 554))
 		if gui.Switch(u8'##chat игрока функция', setting.sob.chat) then
 			setting.sob.chat = not setting.sob.chat
-			save()
+			queueSettingsSave()
 		end
 
 		gui.Text(26, 596, 'Автоматически закрывать показанные документы игрока', font[3])
 		imgui.SetCursorPos(imgui.ImVec2(783, 592))
 		if gui.Switch(u8'##close doc игрока функция', setting.sob.close_doc) then
 			setting.sob.close_doc = not setting.sob.close_doc
-			save()
+			queueSettingsSave()
 		end
 
 		local disable_hide_doc = not setting.sob.close_doc
@@ -7813,7 +8398,7 @@ function hall.sob()
 		gui.Text(26, 634, 'Скрывать документы с экрана', font[3])
 		imgui.SetCursorPos(imgui.ImVec2(783, 630))
         if disable_hide_doc then gui.SwitchFalse(setting.sob.hide_doc)
-        elseif gui.Switch(u8'##hide doc функция',setting.sob.hide_doc) then setting.sob.hide_doc=not setting.sob.hide_doc;save() end
+        elseif gui.Switch(u8'##hide doc функция',setting.sob.hide_doc) then setting.sob.hide_doc=not setting.sob.hide_doc;queueSettingsSave() end
 		if disable_hide_doc then
 			imgui.PopStyleColor(1)
 		end
@@ -7822,14 +8407,14 @@ function hall.sob()
 		imgui.SetCursorPos(imgui.ImVec2(783, 668))
 		if gui.Switch(u8'##sob color', setting.sob.use_original_color) then
 			setting.sob.use_original_color = not setting.sob.use_original_color
-			save()
+			queueSettingsSave()
 		end
 
 		gui.Text(26, 710, 'Отображать иконки', font[3])
 		imgui.SetCursorPos(imgui.ImVec2(783, 706))
 		if gui.Switch(u8'##sob icons', setting.sob.icons) then
 			setting.sob.icons = not setting.sob.icons
-			save()
+			queueSettingsSave()
 		end
 
 		gui.Text(379, 751, 'Отыгровки', bold_font[1])
@@ -7964,7 +8549,7 @@ function hall.sob()
 	elseif run_sob then
 		local ps_text = {{26, 56}, {296, 56}, {565, 56}, {26, 84}, {296, 84}, {565, 84}, {26, 112}, {296, 112}, {565, 112}, {26, 140}, {296, 140}, {565, 140}, {26, 168}}
 		local all_bool_cdf = {setting.sob.auto_exp, setting.sob.auto_law, setting.sob.auto_narko, setting.sob.auto_card_validity~=false, setting.sob.auto_med, setting.sob.auto_blacklist, setting.sob.auto_car, setting.sob_moto_lic, setting.sob.auto_gun, setting.sob.auto_org, setting.sob.auto_ticket, setting.sob.auto_ticket}
-		local all_bool_cdk = {'Уровень: ', 'Законопослушность: ', 'Наркозависимость: ', 'Медкарта: ', 'Здоровье: ', 'Чёрный список: ', 'Лиц. на авто: ', 'Лиц. на мото: ', 'Лиц. на оружие: ', 'Организация: ', 'Повестка: ', 'Военный билет: '}
+		local all_bool_cdk = {'Уровень: ', 'Законопослушность: ', 'Укропозависимость: ', 'Медкарта: ', 'Здоровье: ', 'Чёрный список: ', 'Лиц. на авто: ', 'Лиц. на мото: ', 'Лиц. на оружие: ', 'Организация: ', 'Повестка: ', 'Военный билет: '}
 		local all_param = {}
 		local num_all_bool_cdf = 0
 		local y_pos_all_cdf = 0
@@ -7989,7 +8574,7 @@ function hall.sob()
         local interviewView={imgui=imgui,fa=fa,font=fa_font[2],draw=gui.FaText,color=cl.def}
         local function sobMobileCell(slot,index,status,blacklist)
             local p=ps_text[slot]
-            local right=({285,554,824})[(slot-1)%3+1]-9
+            local right=({285,554,824})[(slot-1)%3+1]-8
             local x=p[1]+neoParity.interviewIcon(interviewView,index,p[1],p[2])
             local question=blacklist and 20 or 0
             local color,value=status:match('^%{(%x%x%x%x%x%x)%}(.*)$')
@@ -8010,8 +8595,8 @@ function hall.sob()
             if labelWidth<size.x then label=imgui.fitText(label,labelWidth);size=imgui.CalcTextSize(label)end
             local valueWidth=math.max(1,room-size.x-2)
             value=imgui.fitText(value,valueWidth)
-            imgui.SetCursorPos(imgui.ImVec2(x,p[2]));imgui.TextUnformatted(label)
-            imgui.SetCursorPos(imgui.ImVec2(x+size.x+2,p[2]));imgui.TextColored(ink,value)
+            local baseline=p[2]+8-size.y*.5;imgui.SetCursorPos(imgui.ImVec2(x,baseline));imgui.TextUnformatted(label)
+            imgui.SetCursorPos(imgui.ImVec2(x+size.x+2,baseline));imgui.TextColored(ink,value)
             imgui.PopFont()
             if blacklist then
                 imgui.PushFont(fa_font[2]);imgui.SetCursorPos(imgui.ImVec2(right-15,p[2]));imgui.TextColored(cl.def,fa.CIRCLE_QUESTION);imgui.PopFont()
@@ -8040,7 +8625,7 @@ function hall.sob()
 							text_end_t = '{CF0000}' .. tostring(sob_info.law) .. '/' .. setting.sob.min_law
 						end
 					end
-				elseif all_bool_cdk[i] == 'Наркозависимость: ' then
+				elseif all_bool_cdk[i] == 'Укропозависимость: ' then
 					if (tonumber(sob_info.narko) or -1) > -1 and tonumber(setting.sob.min_narko) then
 						if tonumber(sob_info.narko) >= tonumber(setting.sob.min_narko) then
 							text_end_t = '{CF0000}' .. tostring(sob_info.narko) .. '/' .. setting.sob.min_narko
@@ -8049,7 +8634,7 @@ function hall.sob()
 						end
 					end
                 elseif all_bool_cdk[i]=='Медкарта: ' then
-                    local labels={valid='{00A115}Действительна',expired='{CF0000}Обновите мед. карту',absent='{CF0000}Нет медкарты'}
+                    local labels={valid='{00A115}В порядке',expired='{CF0000}Требуется обновить',absent='{CF0000}Нет медкарты'}
                     text_end_t=labels[sob_info.card_validity] or text_end_t
                 elseif all_bool_cdk[i]=='Организация: ' then
                     if sob_info.org==1 then text_end_t='{00A115}Отсутствует'
@@ -8134,35 +8719,22 @@ function hall.sob()
 		if setting.sob.chat then
 			gui.DrawBox({16, 60 + y_pos_all_cdf}, {808, 266 - y_pos_all_cdf}, cl.tab, cl.line, 7, 15)
 			text_sob_chat, ret_bool = gui.InputText({27, 300}, 677, text_sob_chat, u8'Текст для чата собеседования', 350, u8'Введите текст')
-			if text_sob_chat ~= '' then
+			if text_sob_chat:find('%S') then
 				if gui.Button(u8'Отправить', {724, 293}, {90, 27}) or ret_bool then
-					sampSendChat(u8:decode(text_sob_chat))
-					text_sob_chat = ''
+                    local before=nativeDiagOutput
+                    local line=u8:decode(text_sob_chat)
+                    nativeDiagOutput=true
+                    local ok,res=neoNative.try('sampSendChat',line)
+                    nativeDiagOutput=before
+                    if ok and res~=false and res~=0 then text_sob_chat=''
+                    else hall.notify('[SH] Ошибка отправки. Текст сохранён.',3000) end
 				end
 			else
 				gui.Button(u8'Отправить', {724, 293}, {90, 27}, false)
 			end
 			
 			imgui.SetCursorPos(imgui.ImVec2(16, 60 + y_pos_all_cdf))
-			imgui.BeginChild(u8'Чат собеседования', imgui.ImVec2(808, 232 - y_pos_all_cdf), false, imgui.WindowFlags.NoScrollWithMouse)
-			imgui.SetScrollY(imgui.GetScrollMaxY())
-			
-			if #sob_info.history > 30 then
-				for i = 1, #sob_info.history - 20 do
-					table.remove(sob_info.history, 1)
-				end
-			end
-			if #sob_info.history ~= 0 then
-				start_index = math.max(#sob_info.history - 19, 1)
-				for i = start_index, #sob_info.history do
-					imgui.PushFont(font[3])
-					imgui.SetCursorPos(imgui.ImVec2(10, 10 + ((i - 1) * 20)))
-					imgui.TextColoredRGB(sob_info.history[i])
-					imgui.PopFont()
-				end
-			end
-			imgui.Dummy(imgui.ImVec2(0, 8))
-			imgui.EndChild()
+            hall.interviewChat(232-y_pos_all_cdf)
 		end
 		
 		if #setting.sob.rp_q ~= 0 then
@@ -8180,7 +8752,7 @@ function hall.sob()
 			gui.Button(u8'Определить годность', {320, 334}, {200, 27}, false)
 		end
 		if gui.Button(u8'Прекратить собеседование', {624, 334}, {200, 27}) then
-			run_sob = false
+			sob_info.cancelled=true;run_sob=false
 		end
 		
 		if imgui.BeginPopupModal(u8'Задать вопрос в хелпере', null, imgui.WindowFlags.AlwaysAutoResize + imgui.WindowFlags.NoMove + imgui.WindowFlags.NoTitleBar) then
@@ -8260,8 +8832,11 @@ function hall.sob()
 					text_name_sob = 'Без названия'
 				end
 				if gui.Button(text_name_sob .. '##rff4' .. i, {10, 8 + pos_y_b}, {274, 27}) then
-					start_sob_cmd(setting.sob.rp_fit[i].rp)
-					imgui.CloseCurrentPopup()
+                    if start_sob_cmd(setting.sob.rp_fit[i].rp) then
+                        imgui.CloseCurrentPopup()
+                        run_sob=false
+                        closeMainWindow()
+                    end
 				end
 				pos_y_b = pos_y_b + 35
 			end
@@ -8699,10 +9274,16 @@ function hall.stat()
             offset = offset+128
         end
     end
-    gui.Draw({16,142+offset},{808,57},cl.tab,7,15)
+    gui.Draw({16,142+offset},{808,77},cl.tab,7,15)
     row(26,152+offset,812,'Чистый онлайн за 10 дней',online_week)
-    row(26,172+offset,812,'Чистый онлайн за всё время',settings.all)
-    imgui.SetCursorPos(imgui.ImVec2(16,210+offset))
+    local caption='Чистый онлайн за всё время'
+    if settings.clean_since then
+        local d=tostring(settings.clean_since):match('^%d%d%.%d%d%.%d%d$')
+        caption=d and 'Чистый онлайн с '..d or 'Чистый онлайн за известный период'
+    end
+    row(26,172+offset,812,caption,settings.clean_all or online_week)
+    row(26,192+offset,812,'Всего за всё время с АФК',settings.all)
+    imgui.SetCursorPos(imgui.ImVec2(16,230+offset))
     imgui.Dummy(imgui.ImVec2(0,12))
     imgui.EndChild()
 end
@@ -8715,7 +9296,7 @@ function hall.musicGate()
     local gray=imgui.ImVec4(.50,.50,.50,1)
     local white=imgui.ImVec4(1,1,1,1)
     local cards={
-        {'yandex','Яндекс Музыка','Я','Не поддерживается','на Android',imgui.ImVec4(.95,.28,.24,1)},
+        {'yandex','Яндекс Музыка','Я','Недоступно','в хелпере',imgui.ImVec4(.95,.28,.24,1)},
         {'sefon','Sefon.pro','S','Доступно в Украине','Без авторизации',imgui.ImVec4(.13,.55,.95,1)},
         {'hitmoz','Hitmoz','H','Доступно в России','Без авторизации',imgui.ImVec4(.95,.35,.12,1)}
     }
@@ -8755,6 +9336,7 @@ function hall.musicGate()
         setting.sefon=selected=='sefon';setting.mobile_music_platform_chosen=true
         if save() then
             hall.musicPlatformNote=nil
+            if changed then mus.invalidate() end
             if changed and play.status~='NULL' and play.tab~='RECORD' and play.tab~='RADIO' then
                 set_song_status('STOP')
             end
@@ -8856,8 +9438,9 @@ function hall.music()
 		imgui.PopFont()
 		
 		
-		imgui.SetCursorPos(imgui.ImVec2(pos_draw[1] + 6, pos_draw[2] - 1))
-		imgui.PushItemWidth(size_input - 6)
+    gui.FaText(pos_draw[1]+5,pos_draw[2]+1,fa.MAGNIFYING_GLASS,fa_font[2],imgui.ImVec4(.42,.42,.44,1))
+		imgui.SetCursorPos(imgui.ImVec2(pos_draw[1] + 23, pos_draw[2] - 1))
+		imgui.PushItemWidth(size_input - 23)
 		
         imgui.PushFont(font[3])
         local submitted = imgui.InputTextWithHint('##inp' .. name_input, text_about or '',
@@ -8925,10 +9508,15 @@ function hall.music()
     musicCtx.fa,musicCtx.fa_font,musicCtx.play=fa,fa_font,play
     musicCtx.pause=function()set_song_status('PLAY_OR_PAUSE')end
     musicCtx.start=function(track,index,kind,rows)
-        if kind=='PLAYLIST' then mus.playlistQueue=neo.copy(rows) end
+        if kind=='PLAYLIST' then mus.requestRows=neo.copy(rows) end
         return play_song(track,play.repeat_track==2,index,kind)
     end
     musicCtx.scroll=function(key)imgui.Scroller(key,img_step[1][0],img_duration[1][0],imgui.HoveredFlags.AllowWhenBlockedByActiveItem)end
+    musicCtx.searchField=function(value,id,hint,at)
+        local text=InputTextForMusic({159,at or 17},627,value,id,193,hint)
+        gui.DrawLine({156,(at or 17)+32},{829,(at or 17)+32},cl.line)
+        return text
+    end
     if tab_music==1 then
         if setting.sefon and not mus.sefonVisited then mus.sefonVisited=true;openSefonTop()end
         mus.search,bool_mus_search=InputTextForMusic({159,17},627,mus.search,u8'Поиск музыки в интернете',256,u8'Введите название трека или исполнителя')
@@ -8948,7 +9536,10 @@ function hall.music()
             if gui.Button(u8'Далее##neoMusicNext',{694,pageY},{130,28},current_page>=qua_page and true or nil)then find_track_link(mus.search,current_page+1)end
         end
     elseif tab_music==2 then
-        hall.playlists.drawRows(musicCtx,setting.tracks,'ADD',play.status=='NULL' and 369 or 314,0)
+        mus.add_search=InputTextForMusic({159,17},627,mus.add_search or '',u8'Поиск по добавленным',256,u8'Поиск по добавленным')
+        gui.DrawLine({156,49},{829,49},cl.line)
+        musicCtx.filter=mus.add_search
+        hall.playlists.drawRows(musicCtx,setting.tracks,'ADD',play.status=='NULL' and 319 or 264,50)
     elseif tab_music==3 then
         hall.playlists.draw(musicCtx,play.status=='NULL' and 369 or 314)
 	elseif tab_music == 4 then
@@ -9080,7 +9671,7 @@ function hall.music()
 		
 		imgui.EndChild()
     elseif tab_music == 6 then
-        gui.DrawBox({160,16},{664,setting.mini_player and 75 or 38},cl.tab,cl.line,7,15)
+        gui.DrawBox({160,16},{664,setting.mini_player and 113 or 76},cl.tab,cl.line,7,15)
         gui.Text(170,26,'Отображать мини-плеер на экране',font[3])
         imgui.SetCursorPos(imgui.ImVec2(783,21))
         if gui.Switch(u8'##Отображать мини-плеер на экране',setting.mini_player) then setting.mini_player=not setting.mini_player;save()end
@@ -9091,7 +9682,15 @@ function hall.music()
                 if neoTimers.movePosition('music_mini',closeMainWindow,function()open_main();tab,name_tab='music',u8'Музыка'end) then hall.notify('{FF5345}[SH]{FFFFFF} Переместите мини-плеер. «Сохранить» — применить, «Отмена» — отменить.',3000,nil,true) end
             end
         end
-        local top=setting.mini_player and 110 or 73
+        local line=setting.mini_player and 91 or 54
+        gui.DrawLine({160,line},{824,line},cl.line)
+        gui.Text(170,line+11,'Работа при свёрнутой игре',font[3])
+        imgui.SetCursorPos(imgui.ImVec2(783,line+5))
+        if gui.Switch('##musicBackground',setting.music_background==true) then
+            setting.music_background=not setting.music_background;save()
+            if setting.music_background then hall.notify('[SH] Android может приостановить звук вместе с игрой.',3500) end
+        end
+        local top=line+57
         gui.DrawBox({160,top},{664,38},cl.tab,cl.line,7,15)
         gui.Text(170,top+10,'Платформа: '..(setting.sefon and 'Sefon.pro' or 'Hitmoz'),font[3])
         if gui.Button(u8'Сменить...##MusicPlatform',{677,top+5},{136,27})then
@@ -9103,14 +9702,15 @@ function hall.music()
     hall.playlists.drawAdd(musicCtx)
 
 	if play.status ~= 'NULL' then
+        mus.applyCover()
 		if setting.cl == 'Black' then
 			gui.Draw({0, 314}, {840, 55}, imgui.ImVec4(0.09, 0.09, 0.09, 1.00))
 		else
 			gui.Draw({0, 314}, {840, 55}, imgui.ImVec4(0.83, 0.83, 0.83, 1.00))
 		end
 		
-		imgui.SetCursorPos(imgui.ImVec2(25, 332))
-		if imgui.InvisibleButton(u8'##Переключить на трек назад', imgui.ImVec2(23, 23)) then
+		imgui.SetCursorPos(imgui.ImVec2(25 - 5, 328))
+		if imgui.InvisibleButton(u8'##Переключить на трек назад', imgui.ImVec2(33, 39)) then
 			if play.tab ~= 'RECORD' and play.tab ~= 'RADIO' then
 				back_track()
 			end
@@ -9125,8 +9725,8 @@ function hall.music()
 			end
 		end
 		
-		imgui.SetCursorPos(imgui.ImVec2(60, 332))
-		if imgui.InvisibleButton(u8'##Поставить трек на паузу', imgui.ImVec2(23, 23)) then
+		imgui.SetCursorPos(imgui.ImVec2(60 - 5, 328))
+		if imgui.InvisibleButton(u8'##Поставить трек на паузу', imgui.ImVec2(33, 39)) then
 			set_song_status('PLAY_OR_PAUSE')
 		end
 		if imgui.IsItemActive() or imgui.IsItemHovered() then
@@ -9139,8 +9739,8 @@ function hall.music()
 			end
 		end
 		
-		imgui.SetCursorPos(imgui.ImVec2(95, 332))
-		if imgui.InvisibleButton(u8'##Переключить на трек вперёд', imgui.ImVec2(23, 23)) then
+		imgui.SetCursorPos(imgui.ImVec2(95 - 5, 328))
+		if imgui.InvisibleButton(u8'##Переключить на трек вперёд', imgui.ImVec2(33, 39)) then
 			if play.tab ~= 'RECORD' and play.tab ~= 'RADIO' then
 				next_track(true)
 			end
@@ -9188,7 +9788,7 @@ function hall.music()
 			mouse_pos = 785.99
 		end
 			
-		if play.tab ~= 'RECORD' and play.tab ~= 'RADIO' then
+		if (play.len_time or 0)>0 and play.tab ~= 'RECORD' and play.tab ~= 'RADIO' then
 			gui.Draw({27, 314}, {786, 4}, imgui.ImVec4(0.21, 0.21, 0.21, 1.00), 20, 15)
 			
 			
@@ -9248,20 +9848,11 @@ function hall.music()
 			imgui.TextColored(imgui.ImVec4(0.60, 0.60, 0.60, 1.00), u8('Radio'))
 			imgui.PopFont()
 		else
-			local track_name, newline_count_2 = wrapText(play.info.name, 75, 75)
-			local track_artist, newline_count_2 = wrapText(play.info.artist, 70, 70)
-			gui.Text(197, 326, track_name, font[3])
-			imgui.PushFont(font[3])
-			imgui.SetCursorPos(imgui.ImVec2(197, 344))
-			if setting.cl == 'Black' then
-				imgui.TextColored(imgui.ImVec4(0.60, 0.60, 0.60, 1.00), u8(track_artist))
-			else
-				imgui.TextColored(imgui.ImVec4(0.30, 0.30, 0.30, 1.00), u8(track_artist))
-			end
-			imgui.PopFont()
+            gui.pcText(197,326,u8(play.info.name or ''),font[3],cl.text,500-an[23])
+            gui.pcText(197,344,u8(play.info.artist or ''),font[3],imgui.ImVec4(.56,.56,.56,1),500-an[23])
 		end
-		imgui.SetCursorPos(imgui.ImVec2(716 - an[23], 332))
-		if imgui.InvisibleButton(u8'##Остановить трек', imgui.ImVec2(23, 23)) then
+		imgui.SetCursorPos(imgui.ImVec2(716 - an[23] - 5, 328))
+		if imgui.InvisibleButton(u8'##Остановить трек', imgui.ImVec2(33, 39)) then
 			set_song_status('STOP')
 		end
 		
@@ -9271,8 +9862,8 @@ function hall.music()
 			gui.FaText(722 - an[23], 335, fa.STOP, fa_font[4], imgui.ImVec4(0.50, 0.50, 0.50, 1.00))
 		end
 		if play.tab ~= 'RECORD' and play.tab ~= 'RADIO' then
-			imgui.SetCursorPos(imgui.ImVec2(751 - an[23], 332))
-			if imgui.InvisibleButton(u8'##Переключить повтор треков', imgui.ImVec2(23, 23)) then
+			imgui.SetCursorPos(imgui.ImVec2(751 - an[23] - 5, 328))
+			if imgui.InvisibleButton(u8'##Переключить повтор треков', imgui.ImVec2(33, 39)) then
 				if play.repeat_track == 0 then
 					play.repeat_track = 1
 				elseif play.repeat_track == 1 then
@@ -9289,8 +9880,8 @@ function hall.music()
 		elseif mouse_pos_vol >= 60 then
 			mouse_pos_vol = 59.99
 		end
-		imgui.SetCursorPos(imgui.ImVec2(786 - an[23], 332))
-		if imgui.InvisibleButton(u8'##Управлять громкостью воспроизведения', imgui.ImVec2(23 + an[23], 23)) then
+		imgui.SetCursorPos(imgui.ImVec2(786 - an[23] - 5, 328))
+		if imgui.InvisibleButton(u8'##Управлять громкостью воспроизведения', imgui.ImVec2(33 + an[23], 39)) then
 			
 		end
 		if imgui.IsItemHovered() or imgui.IsItemActive() then
@@ -9359,6 +9950,214 @@ function hall.music()
 	
 end
 
+do
+    local A=actions_set
+    local function note(text,kind)
+        hall.notify(text,4000,kind or 'info')
+    end
+    function A.hide(text,color,player)
+        if not A.remove_mes and not A.remove_rp then return false end
+        local s=text:gsub('{%x+}','')
+        local rp=color=='ff99ff' or color=='4682b4' or s:find('%[%d+%]%s*говорит:') or
+            s:find('%-%s*сказал%(а%)%s+.-%[%d+%]') or s:find('%[%d+%].-Удачно') or s:find('%[%d+%].-Неудачно')
+        if A.remove_mes and not rp then return true end
+        if not A.remove_rp or not rp then return false end
+        local nick,id=s:match('([%w_%.%[%]%-]+)%[(%d+)%]')
+        if not player then return true end
+        if not nick then
+            local author=s:match('^%s*%*?%s*([%w_%.%-]+)%s')
+            return author~=player.nick
+        end
+        return nick~=player.nick or (tonumber(player.id)~=nil and tonumber(player.id)~=tonumber(id))
+    end
+
+    local function cancel(reason)
+        A.pending=nil
+        if reason then note(reason,'warning') end
+    end
+    local function send(name,...)
+        local ok,v=neoNative.try(name,...)
+        if not ok or v==false then cancel('Не удалось отправить запрос.');return false end
+        return true
+    end
+    function A.toggle()
+        if A.pending then note('Дождитесь ответа сервера.');return end
+        if not neoNative.has('sampSendChat') or not neoNative.has('sampSendDialogResponse') then
+            note('Переключение никнеймов недоступно в этой сборке.','warning');return
+        end
+        if neoNative.flag('sampIsDialogActive') then note('Сначала закройте открытый диалог.','warning');return end
+        A.pending={step=1,untilTime=runtimeTime()+5}
+        send('sampSendChat','/settings')
+    end
+    local function row(text,style,match)
+        local n=style==5 and -1 or 0
+        for line in (text..'\n'):gmatch('(.-)\n') do
+            if n>=0 and match(line) then return n,line end
+            n=n+1
+        end
+    end
+    function A.tick()
+        if A.pending and runtimeTime()>=A.pending.untilTime then
+            cancel(A.pending.step~=4 and 'Сервер не подтвердил переключение никнеймов.' or nil)
+        end
+        if A.last and os.time()>=A.last.expires then A.last=nil end
+        if A.leaving and runtimeTime()>=A.leaving then
+            A.leaving=nil
+            if neoNative.connected() then note('Сервер не подтвердил отключение. Используйте меню игры.','warning')
+            else A.offline=true;note('Соединение закрыто. Отсчёт времени остановлен.','success') end
+        end
+    end
+    function A.dialog(id,style,text)
+        if not A.pending then return end
+        A.tick()
+        local p=A.pending
+        if not p then return end
+        local root=p.step==1 or p.step==4
+        if id~=(root and 26035 or 26036) or (style~=2 and style~=4 and style~=5) then cancel();return end
+        text=text:gsub('{%x+}',''):gsub('\r','')
+        p.untilTime=runtimeTime()+5
+        if root then
+            local pos=row(text,style,function(line)
+                return line:find('Отображение никнеймов',1,true) or line:find('[Ии]нтерфейс') or
+                       line:find('[Оо]тображени') or line:find('[Вв]изуальн')
+            end)
+            if p.step==4 then
+                cancel()
+                if send('sampSendDialogResponse',id,0,0,'') then return false end
+                return
+            end
+            if not pos then
+                pos=row(text,style,function(line)return line:find('[Ии]гровые настройки') end)
+            end
+            if not pos then
+                local n=style==5 and -1 or 0
+                for line in (text..'\n'):gmatch('(.-)\n') do
+                    if n==8 and line:find('[Нн]астройк') then pos=n end
+                    n=n+1
+                end
+            end
+            if not pos then note('Выберите раздел отображения в настройках сервера.');p.step=2;return end
+            p.step=2
+            if send('sampSendDialogResponse',id,1,pos,'') then return false end
+        else
+            local pos,line=row(text,style,function(v)return v:find('Отображение никнеймов',1,true) end)
+            if not pos then cancel('Пункт отображения никнеймов не найден.');return end
+            local state=line:find('выключено',1,true) and 'off' or line:find('включено',1,true) and 'on' or nil
+            if p.step==2 then
+                p.step,p.old=3,state
+                if send('sampSendDialogResponse',id,1,pos,'') then return false end
+            else
+                if not state or p.old==state then cancel('Изменение показа никнеймов не подтверждено.');return end
+                note(state=='on' and 'Показ никнеймов включён.' or 'Показ никнеймов отключён.','success')
+                p.step=4;p.untilTime=runtimeTime()+2
+                if send('sampSendDialogResponse',id,0,0,'') then return false end
+            end
+        end
+    end
+    local function point(p)
+        if not p then return end
+        local x,y,z=tonumber(p.x),tonumber(p.y),tonumber(p.z)
+        if x and y and z and math.abs(x)<100000 and math.abs(y)<100000 and math.abs(z)<100000 then
+            return {x=x,y=y,z=z}
+        end
+    end
+    local function coords(p)
+        if p then return true,p.x,p.y,p.z end
+        return false,0,0,0
+    end
+    A.icons={}
+    function A.marker(k,p,id,kind)
+        if k=='icon' then
+            if id~=nil then A.icons[id]=kind==0 and point(p) or nil end
+        else A[k]=point(p) end
+    end
+    function getTargetServerCoordinates()
+        local p=A.checkpoint or A.race
+        if p then return coords(p) end
+        for id=31,0,-1 do if A.icons[id] then return coords(A.icons[id]) end end
+        return false,0,0,0
+    end
+    function hook.onSendMapMarker(p)
+        local v=point(p)
+        if v then v.expires=os.time()+300 end
+        A.last=v
+    end
+    function A.personal()
+        local ok,found,x,y,z=neoNative.try('getTargetBlipCoordinates')
+        if ok and (found==false or found==0) then A.last=nil;return false end
+        if ok and (found==true or found==1) then
+            local p=point({x=x,y=y,z=z})
+            if p then return coords(p) end
+        end
+        if A.last and os.time()<A.last.expires then return true,A.last.x,A.last.y,A.last.z,true end
+        return false,nil,nil,nil,true
+    end
+    function A.measure(fn)
+        local px,py,pz=neoNative.coords(PLAYER_PED or playerPed)
+        if (tonumber((neoNative.call('getActiveInterior'))) or 0)~=0 then
+            note('Невозможно определить дистанцию, так как Вы находитесь в интерьере.','warning');return
+        end
+        if not px then note('Не удалось получить координаты игрока.','warning');return end
+        local found,x,y,z,last=fn()
+        if not found then
+            note(last and 'Поставьте свою метку на карте ещё раз.' or 'Невозможно определить дистанцию, так как отсутствует метка.','warning');return
+        end
+        local distance=math.floor(math.sqrt((px-x)^2+(py-y)^2+(pz-z)^2))
+        note((last and 'До последней поставленной метки: ' or 'Расстояние от Вас до метки: ')..distance..' м.')
+    end
+    function A.session(offline)
+        if offline and A.leaving then note('Соединение закрыто. Отсчёт времени остановлен.','success') end
+        A.pending,A.leaving,A.offline=nil,nil,offline
+        A.checkpoint,A.race,A.icons,A.last=nil,nil,{},nil
+        script_ac.reset,script_ac.del=0,0
+    end
+    function A.archive()
+        if hall.profiles and (hall.profiles.locked or hall.profiles.loading) then return false,'Дождитесь загрузки профиля.' end
+        local root=dir..'/StateMobile/'
+        if doesFileExist(root..'profile-switch.pending') then return false,'Сначала завершите смену профиля.' end
+        if settingsDirtyAt and not save() then return false,'Не удалось сохранить изменения. Сброс отменён.' end
+        local files={'Settings.json','Roleplays.json','interface-scale.txt'}
+        for i=1,18 do files[#files+1]='Profiles-'..i..'.json' end
+        local paths={}
+        for _,name in ipairs(files) do
+            for _,ext in ipairs({'','.bak','.tmp','.bak.tmp'}) do
+                local key=name..ext
+                local f,why,code=io.open(root..key,'rb')
+                if f then f:close();paths[#paths+1]=key
+                elseif code~=2 or doesFileExist(root..key) then
+                    return false,'Не удалось прочитать '..key..'. Сброс отменён.'
+                end
+            end
+        end
+        if #paths==0 then return false,'Файлы для сброса не найдены.' end
+        local name='Reset-'..os.date('%Y%m%d-%H%M%S')
+        local base=root..name
+        local i=1
+        while doesDirectoryExist(base) or doesFileExist(base) do
+            base=root..name..'-'..i;i=i+1
+        end
+        local made=createDirectory(base)
+        if not made and hasLfs then return false,'Не удалось создать новый архив.' end
+        if not doesDirectoryExist(base) then return false,'Не удалось создать папку архива.' end
+        for j,key in ipairs(paths) do
+            if not os.rename(root..key,base..'/'..key) then
+                local restored=true
+                for k=j-1,1,-1 do
+                    if not os.rename(base..'/'..paths[k],root..paths[k]) then restored=false end
+                end
+                if not restored then
+                    script_ac.resetting=true
+                    return false,'Не все файлы восстановлены. Сохранение остановлено. Архив: '..base
+                end
+                return false,'Сброс отменён. Не удалось переместить '..key
+            end
+        end
+        settingsDirtyAt=nil
+        script_ac.resetting=true
+        return true,'Настройки сброшены. Архив: '..base
+    end
+end
+
 function hall.actions()
 	local color_ItemActive = imgui.ImVec4(0.20, 0.20, 0.20, 1.00)
 	local color_ItemHovered = imgui.ImVec4(0.24, 0.24, 0.24, 1.00)
@@ -9397,67 +10196,28 @@ function hall.actions()
 
 
     if gui.Button(u8'Переключить показ никнеймов игроков',{220,195},{400,27}) then
-        if neoNative.has('sampSendChat') and neoNative.has('sampGetCurrentDialogId') then
-            sampSendChat('/settings')
-            nickname_dialog=true
-            time_dialog_nickname=0
-        else
-            sampAddChatMessage('[SH] Переключение никнеймов недоступно в этой сборке.',0xFF5345)
-        end
+        actions_set.toggle()
     end
-	
-	
-	local function measure(fn,own)
-        local msg='Невозможно определить дистанцию, так как отсутствует метка.'
-        local ttl=own and 5000 or 4000
-        local px,py,pz=neoNative.coords(PLAYER_PED or playerPed)
-        if (tonumber((neoNative.call('getActiveInterior'))) or 0)~=0 then
-            msg='Невозможно определить дистанцию, так как Вы находитесь в интерьере.';ttl=4000
-        elseif type(fn)~='function' then msg='Эта метка недоступна в данной сборке.'
-        elseif px and py and pz then
-            local ok,found,x,y,z=pcall(fn)
-            if ok and (found==true or found==1) and tonumber(x) and tonumber(y) and tonumber(z) then
-                msg='Расстояние от Вас до метки: '..math.floor(math.sqrt((x-px)^2+(y-py)^2+(z-pz)^2))..' м.';ttl=4000
-            end
-        end
-        hall.notify('{FF5345}[SH] {FFFFFF}{f7c52f}'..msg,ttl)
-    end
-    if gui.Button(u8'Узнать дистанцию до серверной метки на карте',{220,233},{400,27}) then measure(getTargetServerCoordinates) end
-    if gui.Button(u8'Узнать дистанцию до собственной метки на карте',{220,271},{400,27}) then measure(getTargetBlipCoordinates,true) end
+    if gui.Button(u8'Узнать дистанцию до серверной метки на карте',{220,233},{400,27}) then actions_set.measure(getTargetServerCoordinates) end
+    if gui.Button(u8'Узнать дистанцию до собственной метки на карте',{220,271},{400,27}) then actions_set.measure(actions_set.personal) end
     if gui.Button(u8'Закрыть соединение с сервером',{220,309},{400,27}) then close_connect() end
     gui.Text(25,356,'Действия с программой',bold_font[1])
     gui.DrawBox({16,381},{808,113},cl.tab,cl.line,7,15)
     gui.DrawLine({16,418},{824,418},cl.line)
     gui.DrawLine({16,456},{824,456},cl.line)
-    if gui.Button(u8'Перезагрузить скрипт',{220,386},{400,27}) then scr:reload() end
+    if gui.Button(u8'Перезагрузить скрипт',{220,386},{400,27}) then if settingsDirtyAt and not save() then hall.notify('Не удалось сохранить настройки. Перезапуск отменён.',4000,'error')
+        else scr:reload() end end
     if os.time() > (script_ac.deadline or 0) then script_ac.reset,script_ac.del=0,0 end
     if gui.Button((script_ac.reset==0 and u8'Сбросить все настройки скрипта' or u8'Нажмите снова для сброса настроек')..'###resetSH',{220,424},{400,27}) then
         if script_ac.reset==0 then
             script_ac.reset,script_ac.del,script_ac.deadline=1,0,os.time()+8
         else
             script_ac.reset=0
-            local moved={}
-            local suffix='.reset-'..os.time()
-            local files={'Settings.json','Roleplays.json'}
-            for i=1,18 do files[#files+1]='Profiles-'..i..'.json' end
-            for _,name in ipairs(files) do
-                local path=dir..'/StateMobile/'..name
-                local existing=io.open(path,'rb')
-                if existing then
-                    existing:close()
-                    if doesFileExist(path..suffix) or not os.rename(path,path..suffix) then
-                        for _,old in ipairs(moved) do os.rename(old..suffix,old) end
-                        sampAddChatMessage('[SH] Не удалось сохранить резервную копию. Сброс отменён.',0xFF5345)
-                        imgui.EndChild()
-                        return
-                    end
-                    moved[#moved+1]=path
-                end
-            end
-            settingsDirtyAt=nil
-            script_ac.resetting=true
-            sampAddChatMessage('[SH] Настройки сброшены. Копии сохранены в StateMobile.',0xFF5345)
-            scr:reload()
+            local ok,detail=actions_set.archive()
+            if ok then
+                sampAddChatMessage('[SH]{FFFFFF} '..detail,0x55CC77)
+                scr:reload()
+            else hall.notify(detail,5000,'error') end
         end
     end
     if gui.Button((script_ac.del==0 and u8'Удалить скрипт с этого устройства' or u8'Нажмите снова для удаления скрипта')..'###deleteSH',{220,462},{400,27}) then
@@ -9469,7 +10229,7 @@ function hall.actions()
                 sampAddChatMessage('[SH] Скрипт удалён. Настройки сохранены.',0xFF5345)
                 closeMainWindow()
                 scr:reload()
-            else sampAddChatMessage('[SH] Не удалось удалить скрипт.',0xFF5345) end
+            else hall.notify('Не удалось удалить скрипт.',4000,'error') end
         end
     end
     imgui.Dummy(imgui.ImVec2(0, 21))
@@ -9499,6 +10259,8 @@ function format_time(seconds)
 end
 
 function update_text_dep()
+    local old=hall.depPrefix
+    local draft=old and dep_text:sub(1,#old)==old and dep_text:sub(#old+1) or ''
 	if setting.adress_format_dep == 1 then
 		dep_text = u8'/d [' .. setting.my_tag_dep .. '] - [' .. setting.alien_tag_dep .. ']: '
 	elseif setting.adress_format_dep == 2 then
@@ -9510,6 +10272,8 @@ function update_text_dep()
 	elseif setting.adress_format_dep == 5 then
 		dep_text = u8'/d [' .. setting.my_tag_dep .. u8'] з.к. [' .. setting.alien_tag_dep .. ']: '
 	end
+    hall.depPrefix=dep_text
+    dep_text=dep_text..draft
 end
 
 function getMonthName(monthNumber)
@@ -9759,6 +10523,9 @@ function tags_in_cmd()
 			{'{week}', 'Выведет текущую неделю'},
 			{'{month}', 'Выведет текущий месяц'},
 			{'{getplnick[id игрока]}', 'Выведет ник игрока по его ID'},
+            {'{getlevel[id игрока]}','Получить игровой уровень игрока'},
+            {'{spcar}','Вызвать транспорт организации через /lmenu'},
+            {'{PhoneApp[номер приложения]}','Открыть приложение телефона при наличии CEF'},
 			{'{med7}', 'Выведет цену на новую мед. карту на 7 дней'},
 			{'{med14}', 'Выведет цену на новую мед. карту на 14 дней'},
 			{'{med30}', 'Выведет цену на новую мед. карту на 30 дней'},
@@ -9800,6 +10567,8 @@ function tags_in_cmd()
 			{'{pricetaxi3}', 'Выведет цену на такси на 3 месяца'},
 			{'{pricemeh1}', 'Выведет цену на механика на 1 месяц'},
 			{'{pricemeh2}', 'Выведет цену на механика на 2 месяца'},
+            {'{pricecrypto}', 'Выведет цену на лицензию криптовалюты (на 5 дней)'},
+            {'{pricestocks}', 'Выведет цену на лицензию торговли акциями (на 5 дней)' },
 			{'{pricemeh3}', 'Выведет цену на механика на 3 месяца'},
 			{'{sex[муж. текст][жен. текст]}', 'Добавит текст в соответствии с выбранным полом'},
 			{'{dialoglic[id лицензии][id срока][id игрока]}', 'Автовыбор диалога с лицензией'},
@@ -10220,10 +10989,10 @@ end
 
 -- The saved identity belongs to a record, not its current row in the editor.
 -- Capture the selected records at the first tap; commit before unregistering anything.
-function hall.showRecordDelete(isMemo,selection,pressed)
+function hall.showRecordDelete(isMemo,selection,pressed,scope)
     local rows=isMemo and setting.shp or cmd[1]
     local kind=isMemo and 'шпаргалки' or 'команды'
-    local id=u8('Подтверждение##deleteRecords'..(isMemo and 'Memo' or 'Role'))
+    local id=u8('Подтверждение##deleteRecords'..(isMemo and 'Memo' or 'Role'))..(scope or '')
     if pressed and #selection>0 then
         local wanted,count={},0
         for _,i in ipairs(selection) do
@@ -10240,12 +11009,28 @@ function hall.showRecordDelete(isMemo,selection,pressed)
     local finished=false
     if imgui.BeginPopupModal(id,nil,imgui.WindowFlags.AlwaysAutoResize+imgui.WindowFlags.NoMove+imgui.WindowFlags.NoTitleBar) then
         imgui.SetCursorPos(imgui.ImVec2(4,4))
-        imgui.BeginChild('##recordDeleteBody',imgui.ImVec2(304,120),false,imgui.WindowFlags.NoScrollbar)
-        gui.fit(12,4,280,'Подтверждение',bold_font[1],cl.text,.5)
-        gui.DrawLine({7,30},{297,30},cl.line)
-        gui.fit(8,40,288,'Удалить выбранные '..kind..' ('..req.count..')?',font[3],cl.text,.5)
-        local yes=gui.Button(u8'Удалить##recordsYes',{12,74},{133,34})
-        local no=gui.Button(u8'Отмена##recordsNo',{159,74},{133,34})
+        local width=isMemo and 280 or 304
+        local y=isMemo and 91 or 74
+        imgui.BeginChild('##recordDeleteBody',imgui.ImVec2(width,y+46),false,imgui.WindowFlags.NoScrollbar)
+        gui.fit(12,4,width-24,'Подтверждение',bold_font[1],cl.text,.5)
+        gui.DrawLine({7,30},{width-7,30},cl.line)
+        if isMemo then
+            gui.fit(8,39,width-16,'Вы уверены, что хотите',font[3],cl.text,.5)
+            local question='удалить выбранные шпаргалки ('..req.count..')?'
+            if scope=='Editor' then
+                local note=next(req.wanted)
+                imgui.PushFont(font[3])
+                local title=imgui.fitText(note.name~='' and note.name or u8'Без названия',width-112)
+                imgui.PopFont()
+                question='удалить «'..u8:decode(title)..'»?'
+            end
+            gui.fit(8,60,width-16,question,font[3],cl.text,.5)
+        else
+            local question=req.count==1 and 'Вы уверены, что хотите удалить команду?' or 'Удалить выбранные '..kind..' ('..req.count..')?'
+            gui.fit(8,40,288,question,font[3],cl.text,.5)
+        end
+        local yes=gui.Button(u8'Удалить##recordsYes',{12,y},{width/2-19,34})
+        local no=gui.Button(u8'Отмена##recordsNo',{width/2+7,y},{width/2-19,34})
         imgui.EndChild()
         if no or imgui.IsKeyPressed(27,false) then
             imgui.CloseCurrentPopup(); hall.pendingRecordDelete=nil
@@ -10260,7 +11045,7 @@ function hall.showRecordDelete(isMemo,selection,pressed)
             else
                 local ok
                 if isMemo then
-                    setting.shp=keep;ok=save()
+                    setting.shp=keep;local success,result=pcall(save);ok=success and result
                     if not ok then setting.shp=rows end
                 else
                     local candidate={}
@@ -10270,8 +11055,13 @@ function hall.showRecordDelete(isMemo,selection,pressed)
                 end
                 if ok then
                     for _,rec in ipairs(removed) do
-                        if rec.cmd~='' and (isMemo or rec.enabled~=false) then sampUnregisterChatCommand(rec.cmd) end
-                        local keys=rec.key and rec.key[2]
+                        if isMemo then
+                            hall.releaseNote(rec)
+                            if hall.noteShown==rec then
+                                windows.shpora[0]=false;hall.noteShown=nil;text_shpora=''
+                            end
+                        elseif rec.cmd~='' and rec.enabled~=false then sampUnregisterChatCommand(rec.cmd) end
+                        local keys=not isMemo and rec.key and rec.key[2]
                         if keys and #keys>0 then
                             for k=#all_keys,1,-1 do
                                 if compare_array(all_keys[k],keys) then table.remove(all_keys,k);break end
@@ -10294,11 +11084,11 @@ end
 -- Main title and separate windows use safe title areas; passive HUDs drag only with /sh open.
 imgui.configureWindowDrag(function(name,size)
     local rects={
-        Main={280,4,288,34},Shpora={42,4,766,34},
+        Main={280,4,288,34},Shpora={42,4,size.x-46,34},
         ['Music player']={0,0,318,88},
         ['Action reminder']={0,0,size.x,size.y},
         ['##neoRoleplayStop']={0,0,size.x,size.y},
-        ['##smartFormationMini']={0,0,size.x,24},
+        ['##smartFormationMini']={0,0,size.x,math.min(size.y,50*(imgui.getScale and imgui.getScale() or 1))},
         ['##neoAutomationPrompt']={0,0,size.x,24},
         ['##mobileWanted']={118,4,size.x-260,34},
         ['##mobileAdsEditor']={50,4,size.x-240,36},
@@ -10312,7 +11102,7 @@ imgui.configureWindowDrag(function(name,size)
     local music=name=='Music player'
     local saved=music and setting.music_mini and setting.music_mini.pos
         or type(setting.mobile_window_positions)=='table' and setting.mobile_window_positions[name] or nil
-    return {position=saved,hit=rect,enabled=(name=='##smartFormationMini' and (smartFormation.moving or windows.main[0])) or (name~='##smartFormationMini' and (not music or windows.main[0])),priority=name=='Main' and 2 or 5,
+    return {position=saved,hit=rect,enabled=(name=='##smartFormationMini' and (smartFormation.moving or (windows.main[0] and not smartFormation.run))) or (name~='##smartFormationMini' and (not music or windows.main[0])),priority=name=='Main' and 2 or 5,
         save=function(pos)
             if music then
                 if type(setting.music_mini)~='table' then setting.music_mini={} end
@@ -10623,6 +11413,7 @@ win.main = imgui.OnFrame(
             gui.DrawLine({24,391},{824,391},cl.line)
             if gui.Button(u8'Завершить',{688,398},{136,36}) then
                 local added=neo.seedDefaultRoleplays()
+                if setting.org==7 or setting.org==8 or (setting.org>=10 and setting.org<=15) then setting.gun_func=true end
                 setting.first_start=false
                 if not save_cmd() or not save() then
                     setting.first_start=true
@@ -10688,6 +11479,7 @@ win.main = imgui.OnFrame(
             end
 			element_order(setting.tab)
             if tab=='reminder' and not neoTimers.showLegacy() then
+                hall.timerMenuBottom=rawImgui.GetWindowPos().y+rawImgui.GetWindowSize().y
                 imgui.SetCursorPos(imgui.ImVec2(772,5))
                 if imgui.InvisibleButton('##SettingsTimerTab',imgui.ImVec2(65,32)) then
                     openNeoSettings(18)
@@ -10734,7 +11526,7 @@ win.main = imgui.OnFrame(
 			end
 			
 			if not edit_tab_cmd and tab == 'cmd' then
-				if not edit_all_cmd then
+                do
                     local searchBuffer=imgui.textBuffer(65,search_cmd)
                     gui.Draw({480,9},{150,24},cl.bg,5,15)
                     imgui.PushFont(font[3])
@@ -10753,7 +11545,8 @@ win.main = imgui.OnFrame(
                         imgui.TextColored(muted,u8'Поиск')
                     end
                     imgui.PopFont()
-
+                end
+                if not edit_all_cmd then
 					imgui.SetCursorPos(imgui.ImVec2(772,5))
 					if imgui.InvisibleButton(u8'##Создать команду', imgui.ImVec2(65,32)) then
 						edit_tab_cmd = true
@@ -10771,7 +11564,7 @@ win.main = imgui.OnFrame(
 							id_element = 0,
 							UID = math.random(20, 95000000)
 						}
-						bl_cmd = bool_cmd_new
+                        hall.commandSource=nil;bl_cmd=bool_cmd_new
 						cmd_memory = ''
 						type_cmd = #cmd[1] + 1
 						edit_all_cmd = false
@@ -10887,9 +11680,7 @@ win.main = imgui.OnFrame(
 				end
 				
 				imgui.SetCursorPos(imgui.ImVec2(132, 5))
-				if imgui.InvisibleButton(u8'##Удалить команду', imgui.ImVec2(70, 32)) then
-					imgui.OpenPopup(u8'Подтверждение удаления команды')
-				end
+                local deleteDraft=imgui.InvisibleButton(u8'##Удалить команду', imgui.ImVec2(70,32))
 				if imgui.IsItemActive() or imgui.IsItemHovered() then
 					if an[8][2] < 0.45 then
 						an[8][2] = an[8][2] + (anim * 1)
@@ -10902,35 +11693,12 @@ win.main = imgui.OnFrame(
 				
 				imgui.SetCursorPos(imgui.ImVec2(48, 5))
                 if imgui.InvisibleButton(u8'##Сохранить команду', imgui.ImVec2(76, 32)) then
-                    local candidate = deepcopy(bl_cmd)
-                    local previous = cmd[1][type_cmd]
-                    local oldName = previous and previous.cmd or ''
-                    local name = candidate.cmd or ''
-                    local conflict = name:lower() == 'stop' or name:lower()==setting.roleplay_commands['continue']
-                        or name ~= '' and not name:match('^[%w_]+$')
-                    if name ~= '' and name:lower() ~= oldName:lower() then
-                        add_cmd_in_all_cmd()
-                        for _, occupied in ipairs(all_cmd) do
-                            if type(occupied) == 'string' and occupied:lower() == name:lower() then conflict = true; break end
-                        end
-                    end
-                    if conflict then
-                        error_save_cmd = 1
-                        imgui.OpenPopup(u8'Ошибка сохранения команды')
+                    local saved,problem=hall.saveDraft(type_cmd,bl_cmd)
+                    if saved then
+                        edit_tab_cmd,edit_all_cmd,an[13]=false,false,0
                     else
-                        cmd[1][type_cmd] = candidate
-                        if save_cmd() then
-                            if oldName ~= '' and previous.enabled ~= false then sampUnregisterChatCommand(oldName) end
-                            if name ~= '' and candidate.enabled ~= false then
-                                local id = tostring(candidate.UID) .. name
-                                sampRegisterChatCommand(name, function(arg) cmd_start(arg, id) end)
-                            end
-                            add_cmd_in_all_cmd()
-                            edit_tab_cmd, edit_all_cmd, an[13] = false, false, 0
-                        else
-                            cmd[1][type_cmd] = previous
-                            sampAddChatMessage('[SM] Не удалось сохранить команду.', 0xFF5345)
-                        end
+                        hall.commandProblem=problem
+                        imgui.OpenPopup(u8'Ошибка сохранения команды')
                     end
                 end
 				if imgui.IsItemActive() or imgui.IsItemHovered() then
@@ -10943,95 +11711,24 @@ win.main = imgui.OnFrame(
 					end
 				end
 				
-				if imgui.BeginPopupModal(u8'Подтверждение удаления команды', null, imgui.WindowFlags.AlwaysAutoResize + imgui.WindowFlags.NoMove + imgui.WindowFlags.NoTitleBar) then
-					imgui.SetCursorPos(imgui.ImVec2(3, 3))
-					if imgui.InvisibleButton(u8'##Закрыть окно удаления команды', imgui.ImVec2(34, 32)) then
-						imgui.CloseCurrentPopup()
-					end
-					imgui.SetCursorPos(imgui.ImVec2(16, 16))
-					local p = imgui.GetCursorScreenPos()
-					if imgui.IsItemHovered() then
-						imgui.GetWindowDrawList():AddCircleFilled(imgui.ImVec2(p.x - 0.4, p.y - 0.2), 7, imgui.GetColorU32Vec4(imgui.ImVec4(0.98, 0.32, 0.38 ,1.00)), 60)
-					else
-						imgui.GetWindowDrawList():AddCircleFilled(imgui.ImVec2(p.x - 0.4, p.y - 0.2), 7, imgui.GetColorU32Vec4(imgui.ImVec4(0.98, 0.42, 0.38 ,1.00)), 60)
-					end
-					gui.DrawLine({10, 31}, {346, 31}, cl.line)
-					imgui.SetCursorPos(imgui.ImVec2(6, 40))
-					imgui.BeginChild(u8'Подтверждение удаления команды ', imgui.ImVec2(261, 90), false, imgui.WindowFlags.NoScrollbar)
-					
-					gui.commandFit(12,5,237,'Вы уверены, что хотите',font[3],nil,.5)
-                    gui.commandFit(12,23,237,'удалить команду?',font[3],nil,.5)
-					if gui.Button(u8'Удалить', {12, 50}, {111, 34}) then
-						if type_cmd ~= #cmd[1] + 1 then
-							if #cmd[1][type_cmd].key[2] ~= 0 then
-								for ke = 1, #all_keys do
-									if table.concat(all_keys[ke], ' ') == table.concat(cmd[1][type_cmd].key[2], ' ') then
-										table.remove(all_keys, ke)
-									end
-								end
-							end
-							if #bl_cmd.key[2] ~= 0 then
-								for ke = 1, #all_keys do
-									if table.concat(all_keys[ke], ' ') == table.concat(bl_cmd.key[2], ' ') then
-										table.remove(all_keys, ke)
-									end
-								end
-							end
-							if cmd[1][type_cmd].cmd ~= '' and cmd[1][type_cmd].enabled~=false then
-								sampUnregisterChatCommand(cmd[1][type_cmd].cmd)
-							end
-							table.remove(cmd[1], type_cmd)
-							add_cmd_in_all_cmd()
-						end
-						if #bl_cmd.key[2] ~= 0 then
-							for ke = 1, #all_keys do
-								if table.concat(all_keys[ke], ' ') == table.concat(bl_cmd.key[2], ' ') then
-									table.remove(all_keys, ke)
-								end
-							end
-						end
-						edit_tab_cmd = false
-						edit_all_cmd = false
-						an[13] = 0
-						save_cmd()
-						imgui.CloseCurrentPopup()
-					end
-					if gui.Button(u8'Отмена', {138, 50}, {111, 34}) then
-						imgui.CloseCurrentPopup()
-					end
-					imgui.EndChild()
-					imgui.EndPopup()
-				end
-				
-				if imgui.BeginPopupModal(u8'Ошибка сохранения команды', null, imgui.WindowFlags.AlwaysAutoResize + imgui.WindowFlags.NoMove + imgui.WindowFlags.NoTitleBar) then
-					imgui.SetCursorPos(imgui.ImVec2(3, 3))
-					if imgui.InvisibleButton(u8'##Закрыть окно ошибки сохранения команды', imgui.ImVec2(34, 32)) then
-						imgui.CloseCurrentPopup()
-					end
-					imgui.SetCursorPos(imgui.ImVec2(16, 16))
-					local p = imgui.GetCursorScreenPos()
-					if imgui.IsItemHovered() then
-						imgui.GetWindowDrawList():AddCircleFilled(imgui.ImVec2(p.x - 0.4, p.y - 0.2), 7, imgui.GetColorU32Vec4(imgui.ImVec4(0.98, 0.32, 0.38 ,1.00)), 60)
-					else
-						imgui.GetWindowDrawList():AddCircleFilled(imgui.ImVec2(p.x - 0.4, p.y - 0.2), 7, imgui.GetColorU32Vec4(imgui.ImVec4(0.98, 0.42, 0.38 ,1.00)), 60)
-					end
-					gui.DrawLine({10, 31}, {346, 31}, cl.line)
-					imgui.SetCursorPos(imgui.ImVec2(6, 40))
-					imgui.BeginChild(u8'Инфомарция об ошибке в команде', imgui.ImVec2(261, 71), false, imgui.WindowFlags.NoScrollbar)
-					
-					gui.FaText(110, 0, fa.OCTAGON_EXCLAMATION, fa_font[6], imgui.ImVec4(1.00, 0.07, 0.00, 1.00))
-					
-					imgui.PushFont(bold_font[1])
-					if error_save_cmd == 0 then
-						gui.Text(59, 41, 'Впишите команду')
-					else
-						gui.fit(6,41,249,'Команда уже занята',bold_font[1],cl.text,.5)
-					end
-					imgui.PopFont()
-					
-					imgui.EndChild()
-					imgui.EndPopup()
-				end
+                if deleteDraft and hall.commandSource and cmd[1][type_cmd]~=hall.commandSource then
+                    hall.notify('Список изменился. Откройте команду заново.',3000)
+                elseif (deleteDraft and not hall.commandSource) or
+                    hall.showRecordDelete(false,{type_cmd},deleteDraft,'Editor') then
+                    hall.commandSource=nil
+                    edit_tab_cmd,edit_all_cmd,an[13]=false,false,0
+                end
+                if imgui.BeginPopupModal(u8'Ошибка сохранения команды',nil,imgui.WindowFlags.AlwaysAutoResize+imgui.WindowFlags.NoMove+imgui.WindowFlags.NoTitleBar) then
+                    imgui.SetCursorPos(imgui.ImVec2(4,4))
+                    imgui.BeginChild('##commandProblem',imgui.ImVec2(410,122),false,imgui.WindowFlags.NoScrollbar)
+                    gui.fit(8,6,394,'Команда не сохранена',bold_font[1],cl.text,.5)
+                    gui.DrawLine({8,34},{402,34},cl.line)
+                    gui.fit(8,44,394,hall.commandProblem or 'Проверьте данные команды.',font[3],cl.text,.5)
+                    local close=gui.Button(u8'Понятно##commandProblem',{12,78},{386,34})
+                    imgui.EndChild()
+                    if close or imgui.IsKeyPressed(27,false) then imgui.CloseCurrentPopup() end
+                    imgui.EndPopup()
+                end
 				
 				if setting.cl == 'White' then
 					imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(0.50 - an[8][1], 0.50 - an[8][1], 0.50 - an[8][1], 1.00))
@@ -11099,26 +11796,7 @@ win.main = imgui.OnFrame(
 				commandToolbarLabel(694,54,fa.TAGS,'Теги')
 				imgui.PopStyleColor(1)
 				
-				imgui.SetCursorPos(imgui.ImVec2(588, 5))
-				if imgui.InvisibleButton(u8'##Открыть видеоурок', imgui.ImVec2(98, 32)) then
-					
-				end
-				if imgui.IsItemActive() or imgui.IsItemHovered() then
-					if an[8][5] < 0.45 then
-						an[8][5] = an[8][5] + (anim * 1)
-					end
-				else
-					if an[8][5] > 0 then
-						an[8][5] = an[8][5] - (anim * 1)
-					end
-				end
-				if setting.cl == 'White' then
-					imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(0.50 - an[8][5], 0.50 - an[8][5], 0.50 - an[8][5], 1.00))
-				else
-					imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(0.50 + an[8][5], 0.50 + an[8][5], 0.50 + an[8][5], 1.00))
-				end
-				commandToolbarLabel(588,98,fa.CLAPPERBOARD_PLAY,'Видеоурок')
-				imgui.PopStyleColor(1)
+
 			end
 			if not edit_tab_shpora and tab == 'shpora' then
 				if not shp_edit_all[1] then
@@ -11131,11 +11809,12 @@ win.main = imgui.OnFrame(
 							icon = 11,
 							color = 0,
 							cmd = '',
-							key = {'', {}},
+
 							text = '',
 							UID = math.random(100, 95000000)
 						}
 						shpora_bool = bool_shpora_new
+                        hall.noteSource=nil;hall.noteUID=shpora_bool.UID
 						num_shpora = #setting.shp + 1
 					end
 					
@@ -11232,15 +11911,7 @@ win.main = imgui.OnFrame(
                 end
 				imgui.SetCursorPos(imgui.ImVec2(210, 5))
 				if imgui.InvisibleButton(u8'##Выйти из редактора шпаргалки', imgui.ImVec2(62, 32)) then
-					edit_tab_shpora = false
-					if #shpora_bool.key[2] ~= 0 and num_shpora == (#setting.shp + 1) then
-						for ke = 1, #all_keys do
-							if table.concat(all_keys[ke], ' ') == table.concat(shpora_bool.key[2], ' ') then
-								table.remove(all_keys, ke)
-							end
-						end
-					end
-					num_shpora = 0
+                    hall.finishNote()
 				end
 				if imgui.IsItemActive() then
 					if an[18][1] < 0.45 then
@@ -11258,12 +11929,13 @@ win.main = imgui.OnFrame(
 				
 				imgui.SetCursorPos(imgui.ImVec2(132, 5))
 				local deletePressed=imgui.InvisibleButton(u8'##Удалить шпаргалку', imgui.ImVec2(70, 32))
-                local existing=setting.shp[num_shpora]~=nil
-                if (not existing and deletePressed) or (existing and hall.showRecordDelete(true,{num_shpora},deletePressed)) then
-                    windows.shpora[0]=false
-                    if hall.winter.resetExtra then hall.winter.resetExtra('Shpora') end
-                    edit_tab_shpora=false
-                    num_shpora=0
+                if deletePressed and (setting.shp[num_shpora]~=hall.noteSource or
+                    (hall.noteSource and hall.noteSource.UID~=hall.noteUID)) then
+                    hall.noteError='Список изменился. Откройте шпаргалку заново.'
+                    imgui.OpenPopup('##memoError')
+                elseif (deletePressed and not hall.noteSource) or
+                    hall.showRecordDelete(true,{num_shpora},deletePressed,'Editor') then
+                    hall.finishNote()
                 end
                 if imgui.IsItemActive() then
 					if an[18][2] < 0.45 then
@@ -11281,33 +11953,9 @@ win.main = imgui.OnFrame(
 				
 				imgui.SetCursorPos(imgui.ImVec2(48, 5))
 				if imgui.InvisibleButton(u8'##Сохранить шпаргалку', imgui.ImVec2(76, 32)) then
-                    local previous=setting.shp[num_shpora]
-                    local oldName=previous and previous.cmd or ''
-                    local newName=shpora_bool.cmd or ''
-                    local valid=true
-                    if newName~='' and not newName:match('^[A-Za-z0-9_]+$') then valid=false end
-                    if newName~='' and newName:lower()~=oldName:lower() then
-                        for _,name in ipairs(all_cmd) do
-                            if tostring(name):lower()==newName:lower() then valid=false;break end
-                        end
-                    end
-                    if not valid then
-                        imgui.OpenPopup(u8'Ошибка сохранения команды в шпоре')
-                    else
-                        setting.shp[num_shpora]=shpora_bool
-                        if not save() then
-                            setting.shp[num_shpora]=previous
-                            sampAddChatMessage('[SH] Не удалось сохранить шпаргалку.',0xFF5345)
-                        else
-                            if oldName~='' and oldName~=newName then sampUnregisterChatCommand(oldName) end
-                            if newName~='' and oldName~=newName then
-                                local uid=tostring(shpora_bool.UID)..newName
-                                sampRegisterChatCommand(newName,function(arg) cmd_shpora_open(arg,uid) end)
-                            end
-                            edit_tab_shpora=false
-                            add_cmd_in_all_cmd()
-                        end
-                    end
+                    local ok,why=hall.saveNote(num_shpora,shpora_bool)
+                    if ok then hall.finishNote()
+                    else hall.noteError=why;imgui.OpenPopup('##memoError') end
 				end
 				if imgui.IsItemActive() then
 					if an[18][3] < 0.45 then
@@ -11323,31 +11971,16 @@ win.main = imgui.OnFrame(
 					end
 				end
 				
-				if imgui.BeginPopupModal(u8'Ошибка сохранения команды в шпоре', null, imgui.WindowFlags.AlwaysAutoResize + imgui.WindowFlags.NoMove + imgui.WindowFlags.NoTitleBar) then
-					imgui.SetCursorPos(imgui.ImVec2(3, 3))
-					if imgui.InvisibleButton(u8'##Закрыть окно ошибки сохранения команды в шпоре', imgui.ImVec2(34, 32)) then
-						imgui.CloseCurrentPopup()
-					end
-					imgui.SetCursorPos(imgui.ImVec2(16, 16))
-					local p = imgui.GetCursorScreenPos()
-					if imgui.IsItemHovered() then
-						imgui.GetWindowDrawList():AddCircleFilled(imgui.ImVec2(p.x - 0.4, p.y - 0.2), 7, imgui.GetColorU32Vec4(imgui.ImVec4(0.98, 0.32, 0.38 ,1.00)), 60)
-					else
-						imgui.GetWindowDrawList():AddCircleFilled(imgui.ImVec2(p.x - 0.4, p.y - 0.2), 7, imgui.GetColorU32Vec4(imgui.ImVec4(0.98, 0.42, 0.38 ,1.00)), 60)
-					end
-					gui.DrawLine({10, 31}, {346, 31}, cl.line)
-					imgui.SetCursorPos(imgui.ImVec2(6, 40))
-					imgui.BeginChild(u8'Инфомарция об ошибке в команде в шпоре', imgui.ImVec2(261, 71), false, imgui.WindowFlags.NoScrollbar)
-					
-					gui.FaText(110, 0, fa.OCTAGON_EXCLAMATION, fa_font[6], imgui.ImVec4(1.00, 0.07, 0.00, 1.00))
-					
-					imgui.PushFont(bold_font[1])
-					gui.fit(6,41,249,'Команда уже занята',bold_font[1],cl.text,.5)
-					imgui.PopFont()
-					
-					imgui.EndChild()
-					imgui.EndPopup()
-				end
+                if imgui.BeginPopupModal('##memoError',nil,imgui.WindowFlags.AlwaysAutoResize+imgui.WindowFlags.NoTitleBar+imgui.WindowFlags.NoMove) then
+                    imgui.BeginChild('##memoReason',imgui.ImVec2(428,120),false,imgui.WindowFlags.NoScrollbar)
+                    gui.fit(8,6,412,'Шпаргалка не сохранена',bold_font[1],cl.text,.5)
+                    gui.DrawLine({8,33},{420,33},cl.line)
+                    gui.fit(8,44,412,hall.noteError or '',font[3],cl.text,.5)
+                    local close=gui.Button(u8'Понятно##memoError',{12,76},{404,34})
+                    imgui.EndChild()
+                    if close then imgui.CloseCurrentPopup() end
+                    imgui.EndPopup()
+                end
 				
 				if setting.cl == 'White' then
 					imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(0.50 - an[18][1], 0.50 - an[18][1], 0.50 - an[18][1], 1.00))
@@ -11573,6 +12206,7 @@ win.main = imgui.OnFrame(
 				commandToolbarLabel(132,70,fa.TRASH,'Удалить')
 				imgui.PopStyleColor(1)
 			elseif tab == 'stat' then
+                hall.onlineMenuRight=rawImgui.GetWindowPos().x+rawImgui.GetWindowSize().x
                 imgui.SetCursorPos(imgui.ImVec2(623,5))
                 if imgui.InvisibleButton('##statPlaybackToggle',imgui.ImVec2(65,32)) then
                     neoHud.manualStop=not neoHud.manualStop
@@ -11590,7 +12224,7 @@ win.main = imgui.OnFrame(
 						cl = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 						afk = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 						day = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-						all = 0,
+						all = 0, clean_all = 0,
 						today = stateDate('%d.%m.%y'),
 						date_week = {stateDate('%d.%m.%y'), '', '', '', '', '', '', '', '', ''}
 					}
@@ -11599,6 +12233,9 @@ win.main = imgui.OnFrame(
 						afk = 0,
 						all = 0
 					}
+                    setting.stat_norm.notified_key=''
+                    neoHud.attemptKey=nil
+                    if not save() then queueSettingsSave() end
 				end
 				
 				if imgui.IsItemActive() then
@@ -11659,6 +12296,9 @@ win.main = imgui.OnFrame(
                 and not (tab=='shpora' and (edit_tab_shpora or shp_edit_all[1]))
                 and not (tab=='sob' and (edit_rp_q_sob or edit_rp_fit_sob))
                 and not (tab=='rp_zona' and not hall.scenes.isList())
+            if tab=='rp_zona' and not hall.scenes.isList() then
+                hall.scenes.toolbar(hall.context(),commandToolbarLabel)
+            end
             if tab=='rp_zona' and hall.scenes.isList() then
                 imgui.SetCursorPos(imgui.ImVec2(772,5))
                 if imgui.InvisibleButton('##neoSceneToolbarAdd',imgui.ImVec2(65,32)) then hall.scenes.beginNew() end
@@ -11713,14 +12353,19 @@ win.shpora = imgui.OnFrame(
 	function() return windows.shpora[0] and not scene_active end,
 	function(main)
         imgui.SetNextWindowPos(imgui.ImVec2(sx / 2, sy / 2), imgui.Cond.FirstUseEver, imgui.ImVec2(0.5, 0.5))
-        imgui.SetNextWindowSize(imgui.ImVec2(808, 708))
+        local screen=rawImgui.GetIO().DisplaySize
+        local scale=math.max(.1,imgui.getScale())
+        local width=math.min(808,math.max(330,math.floor((screen.x-24)/scale)))
+        local height=math.min(708,math.max(240,math.floor((screen.y-24)/scale)))
+        imgui.SetNextWindowSize(imgui.ImVec2(width,height))
         imgui.Begin('Shpora', windows.shpora,  imgui.WindowFlags.NoCollapse + imgui.WindowFlags.NoResize + imgui.WindowFlags.NoTitleBar + imgui.WindowFlags.NoScrollbar + imgui.WindowFlags.NoScrollWithMouse + (size_win and imgui.WindowFlags.NoMove or 0))
-		gui.Draw({4, 4}, {800, 700}, cl.main, 12, 15)
-        hall.winter.draw(setting,rawImgui,imgui.getEffectiveScale(),false,'Shpora',808,708)
-		gui.DrawLine({4, 38}, {804, 38}, cl.line)
+		gui.Draw({4, 4}, {width-8,height-8}, cl.main, 12, 15)
+        hall.winter.draw(setting,rawImgui,imgui.getEffectiveScale(),false,'Shpora',width,height)
+		gui.DrawLine({4, 38}, {width-4,38}, cl.line)
 		imgui.SetCursorPos(imgui.ImVec2(3, 3))
 		if imgui.InvisibleButton(u8'##Закрыть окно шпаргалки', imgui.ImVec2(34, 32)) then
 			windows.shpora[0] = false
+            hall.noteShown=nil;text_shpora=''
             if hall.winter.resetExtra then hall.winter.resetExtra('Shpora') end
 		end
 		if imgui.IsItemHovered() then
@@ -11730,15 +12375,16 @@ win.shpora = imgui.OnFrame(
 		end
 		
 		imgui.SetCursorPos(imgui.ImVec2(15, 50))
-		imgui.BeginChild(u8'Текст шпаргалки', imgui.ImVec2(778, 638), false)
-		imgui.PushFont(font[3])
-		for line in text_shpora:gmatch('[^\n]+') do
-			imgui.TextWrapped(line)
-		end
+        imgui.BeginChild(u8'Текст шпаргалки',imgui.ImVec2(width-30,height-68),false)
+        if hall.resetNoteScroll then imgui.SetScrollY(0);hall.resetNoteScroll=nil end
+        imgui.PushFont(font[3])
+        imgui.PushTextWrapPos(0)
+        imgui.TextUnformatted(text_shpora)
+        imgui.PopTextWrapPos()
 		imgui.PopFont()
 		imgui.EndChild()
 	
-        hall.winter.draw(setting,rawImgui,imgui.getEffectiveScale(),true,'Shpora',808,708)
+        hall.winter.draw(setting,rawImgui,imgui.getEffectiveScale(),true,'Shpora',width,height)
 		imgui.End()
 	end
 )
@@ -11802,13 +12448,17 @@ win.reminder = imgui.OnFrame(
 win.mini_player = imgui.OnFrame(
 	function()
         local visible=windows.player[0] and not scene_active and neoTimers.moving~='music_mini'
-        if not visible then hall.winter.resetExtra('MusicPlayer') end
-        return visible
+        if not visible then mus.reveal=0;hall.winter.resetExtra('MusicPlayer');return false end
+        local visual=setting.visual or {}
+        mus.reveal=visual.reduced and 1 or math.min(1,(mus.reveal or 0)+rawImgui.GetIO().DeltaTime*7)
+        return true
     end,
 	function(mini_player)
 		mini_player.HideCursor = true
-        local mx,my=neoTimers.musicPosition(setting,sx,sy,imgui.getScale());imgui.SetNextWindowPos(imgui.ImVec2(mx,my),imgui.Cond.Always,imgui.ImVec2(0.5,0.5))
+        local mx,my=neoTimers.musicPosition(setting,sx,sy,imgui.getScale());imgui.SetNextWindowPos(imgui.ImVec2(mx,my+12*(1-mus.reveal)),imgui.Cond.Always,imgui.ImVec2(0.5,0.5))
         imgui.SetNextWindowSize(imgui.ImVec2(318, 88))
+        mus.applyCover()
+        rawImgui.PushStyleVarFloat(rawImgui.StyleVar.Alpha,mus.reveal)
         imgui.Begin('Music player', windows.mini_player,  imgui.WindowFlags.NoCollapse + imgui.WindowFlags.NoFocusOnAppearing + imgui.WindowFlags.NoBringToFrontOnFocus + imgui.WindowFlags.NoResize + imgui.WindowFlags.NoTitleBar + imgui.WindowFlags.NoScrollbar + imgui.WindowFlags.NoScrollWithMouse + imgui.WindowFlags.NoMove)
 		gui.Draw({4, 4}, {310, 80}, imgui.ImVec4(0.02, 0.02, 0.02, 1.00), 12, 15)
         local winterMini={mini=true,no_garland=get_status_potok_song()==1}
@@ -11824,7 +12474,7 @@ win.mini_player = imgui.OnFrame(
 			imgui.Image(image_no_label, imgui.ImVec2(52, 52))
 		end
 		
-		if play.tab ~= 'RADIO' and play.tab ~= 'RECORD' then
+		if (play.len_time or 0)>0 and play.tab ~= 'RADIO' and play.tab ~= 'RECORD' then
 			gui.Draw({85, 65}, {215, 4}, imgui.ImVec4(0.21, 0.21, 0.21, 1.00), 20, 15)
 			gui.Draw({85, 65}, {(215 / play.len_time) * play.pos_time, 4}, cl.def, 20, 15)
 		end
@@ -11849,21 +12499,15 @@ win.mini_player = imgui.OnFrame(
 			imgui.TextColored(imgui.ImVec4(0.60, 0.60, 0.60, 1.00), u8('Radio'))
 		else
 			if play.status ~= 'NULL' then
-				local track_name, newline_count_2 = wrapText(play.info.name, 30, 30)
-				local track_artist, newline_count_2 = wrapText(play.info.artist, 28, 28)
-				
-				imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1.00, 1.00, 1.00, 1.00))
-				gui.Text(85, 19, track_name, font[3])
-				imgui.PopStyleColor(1)
-				
-				imgui.SetCursorPos(imgui.ImVec2(85, 37))
-				imgui.TextColored(imgui.ImVec4(0.60, 0.60, 0.60, 1.00), u8(track_artist))
+                gui.pcText(85,19,u8(play.info.name or ''),font[3],imgui.ImVec4(1,1,1,1),215)
+                gui.pcText(85,38,u8(play.info.artist or ''),font[3],imgui.ImVec4(.65,.65,.65,1),215)
 			end
 		end
 		imgui.PopFont()
 		
         hall.winter.draw(setting,rawImgui,imgui.getEffectiveScale(),true,'MusicPlayer',318,88,winterMini)
         imgui.End()
+        rawImgui.PopStyleVar()
 	end
 )
 
@@ -11918,6 +12562,7 @@ local function fastFolder(entry)
 end
 
 local function fastGlyph(entry)
+    if entry.cmd=='z' and (not entry.icon or entry.icon=='flag') then return fastSettings.MAP.chat end
     local key = fastSettings.LEGACY[entry.icon] or entry.icon
     return fastSettings.MAP[key] or (type(key) == 'string' and fa[key])
         or (fastFolder(entry) and fa.FOLDER_OPEN or fa.TERMINAL)
@@ -11952,15 +12597,14 @@ local function fastAllowed(org, command)
     end
     local name = tostring(command or ''):lower():match('^%s*/?([%w_]+)%s*$')
     local owners = fastSettings.catalog[name]
-    return not owners or owners.all or owners[org]
+    return not owners or owners.all or owners[org] or (org=='police' and owners.government)
 end
 
 local function fastVisibleTree(entries, org)
     local view = {}
     for _, entry in ipairs(entries) do
         if type(entry) == 'table' then
-            local legacy = entry.name == u8'Мои команды' or entry.name == u8'Дополнительно'
-            if fastFolder(entry) and not legacy then
+            if fastFolder(entry) then
                 local children = type(entry.items) == 'table' and entry.items or {}
                 local filtered = fastVisibleTree(children, org)
                 if #filtered > 0 or #children == 0 then
@@ -12025,16 +12669,262 @@ local function fastSeed(org)
     return tree
 end
 
+do
+local fast_action_names = {
+    ['Оформить медицинскую карту'] = 'Медкарта',
+    ['Выгнать из больницы'] = 'Из больницы',
+    ['Выгнать из помещения'] = 'Из помещения',
+    ['Вылечить охранника'] = 'Лечить охрану',
+    ['Укропозависимость'] = 'Лечение зависимости',
+    ['Выписать антибиотики'] = 'Антибиотики',
+    ['Искуственное дыхание'] = 'Иск. дыхание',
+    ['Искусственное дыхание'] = 'Иск. дыхание',
+    ['Поднять из стадии смерти'] = 'Реанимация',
+    ['Арестовать преступника'] = 'Арест',
+    ['Выдать авто-лицензию новичку (до 5 уровня)'] = 'Права новичку',
+    ['Выдать военный билет человеку'] = 'Военный билет',
+    ['Выдать лицензию адвоката'] = 'Лиц. адвоката',
+    ['Выдать разрешение на номер'] = 'Разр. на номер',
+    ['Выдать социальную карту'] = 'Соцкарта',
+    ['Выпустить игрока из карцера'] = 'Из карцера',
+    ['Выпустить человека с тюрьмы'] = 'Освободить',
+    ['Вытащить из транспорта'] = 'Вытащить из ТС',
+    ['Достать кляп изо рта'] = 'Снять кляп',
+    ['Запросить подкрипление'] = 'Подкрепление',
+    ['Запросить подкрепление'] = 'Подкрепление',
+    ['Изменить дату рождения в паспорте'] = 'Дата рождения',
+    ['Изменить дату рождения'] = 'Дата рождения',
+    ['Напоминание соблюдение правил'] = 'Правила',
+    ['О применении оружия'] = 'Оружие',
+    ['Обнулить розыск (0-Нет / 1-Да)'] = 'Снять розыск',
+    ['Основы поставок боеприпасов'] = 'Поставки БП',
+    ['Остановка транспорта'] = 'Остановка ТС',
+    ['Открыть меню выдачи лицензий'] = 'Лицензии',
+    ['Отъезд по личным делам'] = 'Личный выезд',
+    ['Оформить визу для перелётов в Vice City'] = 'Виза Vice City',
+    ['Повысить/Понизить срок'] = 'Изменить срок',
+    ['Показать визитку адвоката'] = 'Визитка адвоката',
+    ['Поменять номер карцера'] = 'Смена карцера',
+    ['Пометить преступника в погоне'] = 'Метка погони',
+    ['Посадить в транспорт'] = 'Посадить в ТС',
+    ['Посадить заключённого в карцер'] = 'В карцер',
+    ['Прав. общ. с гражданами'] = 'Общение',
+    ['Правила действий при ЧС'] = 'Действия при ЧС',
+    ['Правила на тренировке'] = 'Тренировка',
+    ['Правила нахождение в строю'] = 'Правила строя',
+    ['Правила пользов. рацией'] = 'Радиосвязь',
+    ['Прайс-лист лицензий'] = 'Цены лицензий',
+    ['Превратить личное т/с в сертификат'] = 'Сертификат ТС',
+    ['Предложить услуги адвоката'] = 'Услуги адвоката',
+    ['Представиться и попросить документы'] = 'Запрос документов',
+    ['Принять в организацию'] = 'Принять игрока',
+    ['Просмотреть наказание заключенного'] = 'Срок заключения',
+    ['Свидания заключенных'] = 'Свидания',
+    ['Служебный транспорт'] = 'Служебное ТС',
+    ['Снять маску с человека'] = 'Снять маску',
+    ['Снять мешок с головы игрока'] = 'Снять мешок',
+    ['Отключить рацию игроку'] = 'Выкл. рацию',
+    ['Включить рацию игроку'] = 'Вкл. рацию',
+    ['Вождение автомобиля'] = 'Автомобиль',
+    ['Вождение мотоцикла'] = 'Мотоцикл',
+    ['Показать документы'] = 'Документы',
+	['Поднять человека при смерти'] = 'Поднять игрока',
+	['Вылечить охранника игрока'] = 'Лечить охрану',
+	['Вылечить самого себя'] = 'Вылечить себя',
+	['Сокращённая команда /members'] = '/members',
+	['Провести обследование для военного билета'] = 'Военный билет',
+	['Вылечить от укропозависимости'] = 'Лечение зависимости',
+	['Провести медицинский осмотр'] = 'Мед. осмотр',
+	['Оформить медицинскую страховку'] = 'Мед. страховка',
+	['Отправить фразу "Пройдёмте за мной"'] = 'Пройдёмте за мной',
+	['Принять игрока в организацию'] = 'Принять игрока',
+	['Заглушить сотруднику рабочий чат организации'] = 'Выкл. рацию',
+	['Изменить ранг сотруднику организации'] = 'Изменить ранг',
+	['Снять заглушку сотруднику рабочего чата организации'] = 'Вкл. рацию',
+	['Снять строгий выговор сотруднику организации'] = 'Снять выговор',
+	['Уволить сотрудника'] = 'Уволить игрока',
+	['Выдать строгий выговор сотруднику организации'] = 'Выдать выговор',
+	['Провести лекцию'] = 'Провести лекцию',
+	['Начать или прекратить видеофиксацию'] = 'Видеофиксация',
+	['Показать игроку свои документы'] = 'Документы',
+	['Продать лицензию на вождение автомобиля'] = 'Автомобиль',
+	['Продать лицензию на вождение мотоцикла'] = 'Мотоцикл',
+	['Продать лицензию на полёты'] = 'Полёты',
+	['Продать лицензию на рыболовство'] = 'Рыболовство',
+	['Продать лицензию на водный транспорт'] = 'Водный транспорт',
+	['Продать лицензию на оружие'] = 'Оружие',
+	['Продать лицензию на охоту'] = 'Охота',
+	['Продать лицензию на раскопки'] = 'Раскопки',
+	['Продать лицензию для работы в такси'] = 'Работа в такси',
+	['Продать лицензию для работы на механика'] = 'Работа механиком',
+	['Продать лицензию на криптовалюту'] = 'Криптовалюта',
+	['Продать лицензию на торговлю акциями'] = 'Торговля акциями'
+}
+
+local function fast_action_name(name)
+	local text = u8:decode(name):match('^%s*(.-)%s*$')
+	text = fast_action_names[text] or text
+	local first_byte = text:byte(1)
+	if first_byte and first_byte >= 224 and first_byte <= 255 then
+		text = string.char(first_byte - 32) .. text:sub(2)
+	elseif first_byte == 184 then
+		text = string.char(168) .. text:sub(2)
+	else
+		text = text:sub(1, 1):upper() .. text:sub(2)
+	end
+	return u8(text)
+end
+fastSettings.action=fast_action_name
+local fast_short_rules = {
+	{'[Пп]родать лицензию на ', 'Лиц. '},
+	{'[Вв]ыдать лицензию на ', 'Лиц. '},
+	{'[Пп]родать лицензию ', 'Лиц. '},
+	{'[Лл]ицензию на ', 'Лиц. '},
+	{'[Лл]ицензия на ', 'Лиц. '},
+	{'вождение автомобиля', 'авто'},
+	{'вождение мотоцикла', 'мото'},
+	{'вождение', 'вожд.'},
+	{'рыболовство', 'рыбалку'},
+	{'[Пп]оказать игроку свои ', 'Показать '},
+	{'[Пп]оказать игроку ', 'Показать '},
+	{'[Пп]редложить игроку ', 'Предл. '},
+	{'[Пп]редложить ', 'Предл. '},
+	{'документы', 'докум.'},
+	{'[Нн]а территории ', ''},
+	{'организации', 'орг.'},
+	{'пользоваться ', 'польз. '},
+	{'автомобиля', 'авто'},
+	{'мотоцикла', 'мото'}
+}
+local function fast_short(value)
+	for i = 1, #fast_short_rules do
+		value = value:gsub(fast_short_rules[i][1], fast_short_rules[i][2])
+	end
+	return value
+end
+
+fastSettings.short=fast_short
+function fastSettings.sections()
+	local government = fastOrgKey() == 'government'
+    local medical_commands={'hl','hlactor','narko','ant','cur','cure','strah','mt','osm','medrec','hme'}
+    if fastOrgKey()=='hospital'then table.insert(medical_commands,1,'mc')end
+	local documents = {'showpassrp', 'showmcrp', 'showlicrp', 'showworkrp', 'pass', 'mc', 'visa', 'lic', 'wed', 'givemilitary', 'giveplate'}
+    if fastOrgKey()=='hospital'then for i=#documents,1,-1 do if documents[i]=='mc'then table.remove(documents,i)end end end
+	local duty = {'z', 'za', 'cam', 'mb', 'exp', 'agenda', 'freely', 'car', 'visit', 'uvalgos'}
+	if government then
+		documents = {'showpassrp', 'showmcrp', 'showlicrp', 'showworkrp', 'mc', 'givemilitary', 'giveplate'}
+		for _, command in ipairs({'pass', 'visa', 'wed', 'lic'}) do duty[#duty + 1] = command end
+	end
+	local sections = {
+		{id = 'doc', name = 'Документы', icon = 'doc', cmds = documents},
+		{id = 'cuff', name = 'Задержание', icon = 'cuff', cmds = {'cuff', 'uncuff', 'frisk', 'gotome', 'ungotome', 'pull', 'take', 'incar', 'miranda', 'unmask', 'untie', 'unbag', 'ungag', 'bot', 'arrest', 'clear', 'meg', 'bk', 'zp', 'bribe', 'punish', 'unpunish', 'carcer', 'setcarcer', 'uncarcer', 'getjail'}},
+		{id = 'med', name = 'Медицина', icon = 'plus', cmds = medical_commands},
+		{id = 'lic', name = 'Лицензии', icon = 'card', cmds = {'licauto', 'licmoto', 'licfly', 'licswim', 'licfish', 'lichunt', 'licdig', 'licgun', 'licmec', 'lictaxi', 'liccrypto', 'licstocks', 'price'}},
+		{id = 'duty', name = 'Служба', icon = 'dot', cmds = duty},
+		{id = 'lek', name = 'Лекции', icon = 'lines', cmds = {'lekmz1', 'lekmz2', 'lekmz3', 'lekmz4', 'lekmz5', 'lekcl1', 'lekcl2', 'lekcl3', 'lekcl4', 'lekcl5', 'lekgov1', 'lekgov2', 'lekgov3', 'lekgov4', 'lekgov5', 'lekgov6', 'lekarmy1', 'lekarmy2', 'lekarmy3', 'lekarmy4', 'lekarmy5', 'lekfd1', 'lekfd2', 'lekfd3', 'lekfd4', 'lekfd5', 'lekzeks1', 'lekzeks2', 'lekzeks3', 'lektsr1', 'lektsr2', 'lektsr3', 'lektsr4', 'lektsr5'}},
+		{id = 'lead', name = 'Руководство', icon = 'star', cmds = {'inv', 'rank', 'uval', 'mutechat', 'unmutechat', 'warnorg', 'unwarnorg'}}
+	}
+    if fastOrgKey()=='smi' then
+        for _, section in ipairs(sections) do
+            if section.id == 'duty' then section.cmds = {'mb','cam','expel'} end
+        end
+        table.insert(sections, 1, {id='smi', name='Общение', icon='chat', cmds={'zd','za'}})
+    end
+    return sections
+end
+
+
+end
+function fastSettings.seed(org)
+    local groups, rows, out = fastSettings.sections(), {}, {}
+    for _,r in ipairs(cmd[1]) do
+        local k=type(r.cmd)=='string' and r.cmd:lower()
+        if k and fastAllowed(org,k) and (r.folder~=1 or org=='hospital' and k=='mc') then
+            rows[k]=rows[k] or r
+        end
+    end
+    local labels=org=='smi' and {zd='Приветствие',za='Пройдёмте за мной',mb='Состав',cam='Камера',expel='Выгнать из здания'}
+        or org=='government' and {pass='Дата рождения',visa='Оформить визу'} or {}
+    if org=='government' or org=='police' then
+        local med
+        for _,g in ipairs(groups) do
+            if g.id=='med' then med=g.cmds;g.cmds={}
+            elseif g.id=='duty' then for _,k in ipairs(g.cmds) do med[#med+1]=k end;g.cmds=med end
+        end
+    end
+    for _,g in ipairs(groups) do
+        local icon=fastSettings.LEGACY[g.icon] or g.icon
+        local items={}
+        for _,k in ipairs(g.cmds) do
+            local r=rows[k]
+            if r then
+                local count=#(r.arg or {})
+                items[#items+1]={kind='cmd',name=labels[k] and u8(labels[k]) or fastSettings.action(r.desc or r.cmd),
+                    cmd=r.cmd,id=count>0,send=count<=1,icon=org=='government' and k=='freely' and 'duty' or fastSettings.CMD_ICON[k] or icon}
+            end
+        end
+        if #items>0 then out[#out+1]={kind='dir',icon=icon,name=u8(g.name),items=items} end
+    end
+    if org=='smi' then out[#out+1]={kind='cmd',name=u8'Студия эфиров',cmd='shefir',icon='radio',id=false,send=true} end
+    return out
+end
+
+function fastSettings.migrate(key,saved)
+    local function equal(a,b)
+        if type(a)~='table' or type(b)~='table' then return a==b end
+        for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+        for k in pairs(b) do if a[k]==nil then return false end end
+        return true
+    end
+    local old=fastSeed(key)
+    local fresh=fastSettings.seed(key)
+    if equal(saved,old) then return fresh end
+    -- Replace only untouched standard folders. Keep edited entries and their order.
+    local used={}
+    local function scan(list)
+        for _,e in ipairs(list) do
+            if e.items then scan(e.items) elseif e.cmd then used[e.cmd]=true end
+        end
+    end
+    local out,split={},false
+    for _,e in ipairs(saved) do
+        local stock=false
+        for _,v in ipairs(old) do if equal(e,v) then stock=true; break end end
+        if stock and key=='smi' and e.name==u8'СМИ' then
+            split=true
+        elseif stock and e.name==u8'Отыгровки' then
+            -- The full catalog remains accessible in Commands.
+        else
+            for _,f in ipairs(fresh) do if stock and f.name==e.name then e=f;break end end
+            out[#out+1]=e
+        end
+    end
+    scan(out)
+    if key=='smi' and split then
+        for _,f in ipairs(fresh) do
+            if f.items then
+                for i=#f.items,1,-1 do if used[f.items[i].cmd] then table.remove(f.items,i) end end
+            end
+            if #out<14 and ((f.items and #f.items>0) or (f.cmd and not used[f.cmd] and not used.shefire)) then
+                out[#out+1]=f
+            end
+        end
+    end
+    return out
+end
 local function fastTree()
     local key = fastOrgKey()
     if type(setting.fast.by_org) ~= 'table' then setting.fast.by_org = {} end
+    setting.fast.updatedMenus=setting.fast.updatedMenus or {}
     local saved = setting.fast.by_org[key]
     if type(saved) == 'table' then
-        if fastSettings.visibleSource ~= saved or fastSettings.visibleOrg ~= key then
-            fastSettings.visibleSource, fastSettings.visibleOrg = saved, key
-            fastSettings.visibleTree = fastVisibleTree(saved, key)
+        if not setting.fast.updatedMenus[key] and #cmd[1]>0 then
+            saved=fastSettings.migrate(key,saved)
+            setting.fast.by_org[key]=saved
+            setting.fast.updatedMenus[key]=true
+            queueSettingsSave()
         end
-        return fastSettings.visibleTree
+        return saved
     end
     if type(setting.fast.wheel) == 'table' and #setting.fast.wheel > 0 and not setting.fast.wheel_imported then
         saved = deep_copy(setting.fast.wheel)
@@ -12044,7 +12934,7 @@ local function fastTree()
     end
     if fastSettings.seedOrg ~= key or fastSettings.seedCommands ~= cmd[1] or fastSettings.seedCount ~= #cmd[1] then
         fastSettings.seedOrg, fastSettings.seedCommands, fastSettings.seedCount = key, cmd[1], #cmd[1]
-        fastSettings.seedTree = fastSeed(key)
+        fastSettings.seedTree = fastSettings.seed(key)
     end
     return fastSettings.seedTree
 end
@@ -12064,7 +12954,7 @@ function fastSettings.draw(card)
     imgui.PushFont(font[3])
     local actWidth=imgui.CalcTextSize(u8'Текущая активация').x
     imgui.PopFont()
-    gui.pcText(38+actWidth,66,u8'Касание игрока',font[3],imgui.ImVec4(.30,.85,.38,1))
+    gui.pcText(38+actWidth,66,u8'Касание игрока или /fast',font[3],imgui.ImVec4(.30,.85,.38,1))
     end
 
     local key = fastOrgKey()
@@ -12088,7 +12978,7 @@ function fastSettings.draw(card)
     local scope = tostring(#path)
     local function store()
         setting.fast.by_org[key] = tree
-        fastSettings.visibleSource, fastSettings.visibleOrg, fastSettings.visibleTree = tree, key, tree
+        setting.fast.updatedMenus[key]=true
         queueSettingsSave()
     end
     local function button(label,id,x,y,w,mode,disabled)
@@ -12114,6 +13004,11 @@ function fastSettings.draw(card)
         imgui.PushStyleColor(imgui.Col.Text,ink);imgui.TextUnformatted(shown);imgui.PopStyleColor()
         imgui.PopFont()
         return clicked
+    end
+    if activation>=41 and button('Открыть','fastOpen',490,60,102,'soft') then
+        closeMainWindow()
+        fastSettings.open()
+        return
     end
 
     local top, step = 61+activation, 84
@@ -12142,7 +13037,8 @@ function fastSettings.draw(card)
     local asking = fastSettings.confirm and rawImgui.GetTime() - fastSettings.confirm < 3
     if button(asking and 'Точно?' or 'Сбросить','fastReset',496,buttonY,96,asking and 'danger' or 'soft') then
         if asking then
-            setting.fast.by_org[key] = fastSeed(key)
+            setting.fast.by_org[key] = fastSettings.seed(key)
+            setting.fast.updatedMenus[key]=true
             fastSettings.path, fastSettings.confirm, fastSettings.delete, fastSettings.icon = {}, nil, nil, nil
             save()
             return
@@ -12257,6 +13153,12 @@ local function mobileKeyboardVisible()
     return gameFlag(isKeyboardVisibleNow) or gameFlag(isKeyboardVisible)
 end
 
+smartFormation.blocked=function()
+    return edit_cmd or edit_key or mobileKeyboardVisible() or gameFlag(isPauseMenuActive)
+        or gameFlag(sampIsChatInputActive) or gameFlag(sampIsDialogActive)
+        or (windows.main[0] and (tab~='settings' or tab_settings~=26 or rawImgui.GetIO().WantTextInput))
+end
+
 local function fastBlockedReason()
     if hall.ads.visible() then return 'ads' end
     if hall.broadcast.visible() then return 'broadcast' end
@@ -12324,7 +13226,7 @@ local function fastPickPlayer(tap, display, scaleX, scaleY)
         if not x then return end
         stats.coords = stats.coords + 1
         local distance = px and ((x-px)^2 + (y-py)^2 + (z-pz)^2) or 0
-        if distance > 24 * 24 then stats.far = stats.far + 1; return end
+        if not px or distance > 15 * 15 then stats.far = stats.far + 1; return end
         local headX, headY = fastProject(x, y, z + 1.12)
         local footX, footY = fastProject(x, y, z - .9)
         if not headX or not footX then
@@ -12384,12 +13286,57 @@ local function fastPickPlayer(tap, display, scaleX, scaleY)
     return target, summary
 end
 
-local function fastStillSelected(target)
-    if not target or not gameCallFast(isSampAvailable) then return false end
-    local connected = gameCallFast(sampIsPlayerConnected, target.id)
-    if connected == false or connected == 0 then return false end
-    return gameCallFast(sampGetPlayerNickname, target.id) == target.nick
-        and (fastIdByPed(target.ped) == target.id or fastPedById(target.id) == target.ped)
+function fastSettings.distance(id,ped)
+    local player=PLAYER_PED
+    if not player or player==0 then player=playerPed end
+    if ped==player or (my and id==my.id) then return end
+    local x,y,z=fastCoords(getCharCoordinates,player)
+    local a,b,c=fastCoords(getCharCoordinates,ped)
+    local pos=sampGetPlayerPosition or sampGetPlayerPos
+    if not x then x,y,z=fastCoords(pos,fastIdByPed(player) or (my and my.id) or gameCallFast(sampGetLocalPlayerId)) end
+    if not a then a,b,c=fastCoords(pos,id) end
+    if x and a then return math.sqrt((x-a)^2+(y-b)^2+(z-c)^2) end
+end
+local function fastStillSelected(t)
+    if not t or t.org~=setting.org or t.server~=neoNative.serverKey() or not neoNative.connected()
+        or (neoNative.has('sampIsLocalPlayerSpawned') and not neoNative.flag('sampIsLocalPlayerSpawned')) then return false end
+    if t.id==-1 then return true end
+    if neoNative.has('sampIsPlayerConnected') and not neoNative.flag('sampIsPlayerConnected',t.id) then return false end
+    return gameCallFast(sampGetPlayerNickname,t.id)==t.nick
+        and (fastIdByPed(t.ped)==t.id or fastPedById(t.id)==t.ped)
+        and (fastSettings.distance(t.id,t.ped) or math.huge)<=15
+end
+function fastSettings.nearby()
+    local rows,seen={},{}
+    local function add(ped,id)
+        if not ped or not id or seen[id] then return end
+        seen[id]=true
+        local d=fastSettings.distance(id,ped)
+        if not d or d>15 then return end
+        local nick=gameCallFast(sampGetPlayerNickname,id)
+        if type(nick)~='string' or nick=='' then return end
+        local t={id=id,ped=ped,nick=nick,distance=d,org=setting.org,server=neoNative.serverKey()}
+        if fastStillSelected(t) then rows[#rows+1]=t end
+    end
+    local chars=gameCallFast(getAllChars)
+    if type(chars)=='table' then for _,ped in pairs(chars) do add(ped,fastIdByPed(ped)) end end
+    if #rows==0 then
+        local n=tonumber(gameCallFast(sampGetMaxPlayerId,false)) or 1003
+        for id=0,math.min(n>0 and n or 1003,4095) do add(fastPedById(id),id) end
+    end
+    table.sort(rows,function(a,b) return a.distance<b.distance or a.distance==b.distance and a.id<b.id end)
+    return rows
+end
+function fastSettings.open(target,sx,sy)
+    if target then target.org,target.server=setting.org,neoNative.serverKey() end
+    fastWheel={target=target,lists={fastVisibleTree(fastTree(),fastOrgKey())},folders={},page=1,
+        touch=neo.newTapGesture(),touchScaleX=sx or 1,touchScaleY=sy or 1,org=fastOrgKey(),pop=0}
+    windows.fast[0]=true
+end
+function fastSettings.manual()
+    local reason=fastBlockedReason()
+    if reason=='disabled' then hall.notify('[SH] Включите круговое меню в разделе «Быстрый доступ».',2500)
+    elseif not reason or reason=='keyboard' then fastSettings.open() end
 end
 
 local function fastCommand(entry)
@@ -12406,16 +13353,29 @@ local function fastCommand(entry)
 end
 
 local function fastSelectAction(entry, target)
+    target=target or {id=-1,org=setting.org,server=neoNative.serverKey()}
     if not fastStillSelected(target) then return false end
     local name, row, blocked = fastCommand(entry)
     if not name or blocked then return false end
     local withId = entry.id or entry.with_id
-    local line = '/' .. name .. (withId and ' ' .. target.id or '')
-    if row and (entry.send or entry.send_now) then
-        cmd_start(withId and tostring(target.id) or '', tostring(row.UID) .. row.cmd)
+    local player=target.id>=0 and tostring(target.id) or ''
+    local line='/'..name..(withId and ' '..player or '')
+    local send=(entry.send or entry.send_now) and (not withId or player~='')
+    if not row then
+        if name=='shefir' or name=='shefire' then
+            if fastOrgKey()~='smi' then return false end
+            hall.broadcast.open()
+            return true
+        end
+        for _,tabName in ipairs(setting.command_tabs or {}) do
+            if name==tabName then start_other_cmd(name,player);return true end
+        end
+    end
+    if row and send then
+        cmd_start(withId and player or '', tostring(row.UID)..row.cmd,nil,target)
         return true
     end
-    if entry.send or entry.send_now then sampSendChat(line)
+    if send then sampSendChat(line)
     elseif type(sampSetChatInputEnabled) == 'function' and type(sampSetChatInputText) == 'function' then
         sampSetChatInputEnabled(true)
         sampSetChatInputText(line)
@@ -12424,6 +13384,19 @@ local function fastSelectAction(entry, target)
         sampAddChatMessage('[SM] Команда скопирована.', 0xCCCCCC)
     end
     return true
+end
+function fastSettings.choose(menu,slot,rows)
+    if slot==-1 then
+        if menu.people then menu.people=nil else menu.people=fastSettings.nearby();menu.offset=0 end
+    elseif slot==-2 then menu.target=nil;menu.people=nil
+    elseif slot==-3-rows and #menu.people>rows then
+        menu.offset=menu.offset+rows
+        if menu.offset>=#menu.people then menu.offset=0 end
+    else
+        local t=menu.people[menu.offset-slot-2]
+        if t and fastStillSelected(t) then menu.target=t end
+        menu.people=nil
+    end
 end
 
 local fastInput = {
@@ -12575,10 +13548,7 @@ end, function()
     if target then
         fastInput.opened = fastInput.opened + 1
         local direct = tap.nativeX and tap.x == tap.nativeX and tap.y == tap.nativeY
-        fastWheel = {target = target, lists = {fastTree()}, folders = {}, page = 1,
-            touch = neo.newTapGesture(), touchScaleX = direct and 1 or scaleX, touchScaleY = direct and 1 or scaleY,
-            org = fastOrgKey()}
-        windows.fast[0] = true
+        fastSettings.open(target,direct and 1 or scaleX,direct and 1 or scaleY)
     else
         fastInput.misses = fastInput.misses + 1
     end
@@ -12589,7 +13559,7 @@ win.fast = imgui.OnFrame(
     function()
         if not windows.fast[0] then return false end
         if scene_active or windows.main[0] or gameFlag(sampIsDialogActive) or gameFlag(isPauseMenuActive)
-            or not fastWheel or fastWheel.org ~= fastOrgKey() or not fastStillSelected(fastWheel.target) then
+            or not fastWheel or fastWheel.org ~= fastOrgKey() or (fastWheel.target and not fastStillSelected(fastWheel.target)) then
             if fastInput.trace then print('[SM] Fast circle closed: UI changed or target no longer valid') end
             windows.fast[0], fastWheel = false, nil
             return false
@@ -12608,25 +13578,44 @@ win.fast = imgui.OnFrame(
         if pages > 1 then slots[#slots + 1] = {name = u8('Ещё ' .. menu.page .. '/' .. pages), kind = 'page', icon = 'ANGLE_RIGHT'} end
         local display = rawImgui.GetIO().DisplaySize
         imgui.SetNextWindowPos(imgui.ImVec2(display.x / 2, display.y / 2), imgui.Cond.Always, imgui.ImVec2(.5,.5))
-        imgui.SetNextWindowSize(imgui.ImVec2(520, 540))
+        local scale=imgui.getEffectiveScale()
+        local dt=math.min(.05,tonumber(rawImgui.GetIO().DeltaTime) or .016)
+        menu.pop=math.max(0,math.min(1,(menu.pop or 0)+(menu.closing and -6.5 or 6.5)*dt))
+        if menu.closing and menu.pop==0 then windows.fast[0],fastWheel=false,nil;return end
+        local full=math.min(214*fastSize()/100,display.y/scale*.5-48,display.x/scale*.5-12)
+        local mx,my=math.max(180,full+12),full+47
+        local box=imgui.ImVec2(mx*2,my*2)
+        imgui.SetNextWindowSize(box)
         imgui.Begin('StateHelper Circle', windows.fast, imgui.WindowFlags.NoTitleBar + imgui.WindowFlags.NoResize
             + imgui.WindowFlags.NoMove + imgui.WindowFlags.NoScrollbar + imgui.WindowFlags.NoSavedSettings
             + imgui.WindowFlags.NoBackground)
         local origin = imgui.GetWindowPos()
-        local cx, cy = origin.x + 260, origin.y + 270
+        local cx, cy = origin.x + mx, origin.y + my
         local center = imgui.ImVec2(cx, cy)
-        local radius = 164 * fastSize() / 100
-        local hub = math.max(54, radius * .30)
+        local radius=full*(.92+.08*menu.pop^2*(3-2*menu.pop))
+        local hub=math.min(radius*.44,62*math.max(.9,full/214))
+        local top=my-radius-41
+        local rows=math.max(1,math.floor((my*2-top-110)/36))
+        local function choice(y)
+            return math.floor((y-origin.y-top-36)/36)+1
+        end
         fastInput.time = rawImgui.GetTime() or fastInput.time
         local function slotAt(x, y)
             local dx, dy = x-cx, y-cy
+            if menu.closing then return end
+            if math.abs(dx)<=118 and y>=origin.y+top and y<origin.y+top+32 then return -1 end
+            if menu.people then
+                local i=choice(y)
+                if math.abs(dx)<=154 and i>0 and i<=rows+2 then return -1-i end
+                return -1
+            end
             if dx*dx + dy*dy < hub*hub then return 0 end
-            return neo.radialSlot(dx, dy, hub, radius + 10, #slots)
+            return neo.radialSlot(dx, dy, hub, radius + 7, #slots)
         end
         local pointer = imgui.GetMousePos()
         local hit = slotAt(pointer.x,pointer.y)
         imgui.SetCursorPos(imgui.ImVec2(0,0))
-        imgui.InvisibleButton('##neoWheelTap', imgui.ImVec2(520,540))
+        imgui.InvisibleButton('##neoWheelTap', box)
         if imgui.IsMouseClicked(0) then menu.press = hit end
         local released = imgui.IsMouseReleased(0)
         local selectedSlot
@@ -12647,6 +13636,7 @@ win.fast = imgui.OnFrame(
             selectedSlot = hit
         end
         if released then menu.press = nil end
+        if menu.closing then selectedSlot=nil end
         local activeSlot = selectedSlot or (imgui.IsMouseDown(0) and hit or nil)
 
         local dl = imgui.GetWindowDrawList()
@@ -12662,6 +13652,12 @@ win.fast = imgui.OnFrame(
         local function text(value, x, y, width, face, color)
             imgui.PushFont(face)
             local shown = imgui.fitText(tostring(value or ''), width)
+            if shown~=value and value and (y==my-17 or menu.scrollLabel==value) then
+                local s=u8:decode(value)
+                local span=math.max(1,#s-#u8:decode(shown)+2)
+                local offset=math.floor(math.max(0,((fastInput.time-(menu.since or fastInput.time))*6)%(span+10)-5))
+                shown=imgui.fitText(u8(s:sub(math.min(span,offset)+1)),width)
+            end
             local size = imgui.CalcTextSize(shown)
             if color then imgui.PushStyleColor(imgui.Col.Text,color) end
             imgui.SetCursorPos(imgui.ImVec2(x-size.x/2,y))
@@ -12669,76 +13665,115 @@ win.fast = imgui.OnFrame(
             if color then imgui.PopStyleColor() end
             imgui.PopFont()
         end
-        dl:AddCircleFilled(center,radius,tint(cl.main,.72),72)
+        menu.since=menu.since or fastInput.time
+        if menu.last~=activeSlot then menu.last=activeSlot;menu.since=fastInput.time end
+        menu.hover=menu.hover or {}
+        if #slots==0 then dl:AddCircleFilled(center,radius,tint(cl.tab,.95),96) end
         for i, entry in ipairs(slots) do
-            local angle = -math.pi/2+(i-1)*spacing
+            local angle = -math.pi/2+(i-.5)*spacing
             local name, _, blocked = fastCommand(entry)
             blocked = not fastFolder(entry) and entry.kind ~= 'page' and (not name or blocked)
             local selected = activeSlot == i and not blocked
-            local first, last = angle-spacing/2+.018, angle+spacing/2-.018
-            local edge = radius + (selected and 5 or 0)
-            local fill = tint(cl.def,.55)
-            if selected then
-                arc((radius+hub)/2,first,last,fill,radius-hub)
+            local h=(menu.hover[i] or 0)
+            h=h+((selected and 1 or 0)-h)*math.min(1,dt*16)
+            menu.hover[i]=h
+            local first,last=angle-spacing/2,angle+spacing/2
+            local edge=radius+h*7
+            local function point(a,r) return imgui.ImVec2(cx+math.cos(a)*r,cy+math.sin(a)*r) end
+            local fill=tint(imgui.ImVec4(cl.bg.x+(cl.def.x-cl.bg.x)*h,
+                cl.bg.y+(cl.def.y-cl.bg.y)*h,cl.bg.z+(cl.def.z-cl.bg.z)*h,1),.68)
+            if #slots==1 then
+                dl:AddCircleFilled(center,edge,fill,96)
+                angle=-math.pi/2
+            else
+                local gap=math.asin(1.5/edge)
+                local n=math.max(8,math.floor((spacing-2*gap)*26))
+                dl:PathClear()
+                dl:PathLineTo(point(angle,1.5/math.sin(spacing/2)))
+                for j=0,n do dl:PathLineTo(point(first+gap+(spacing-2*gap)*j/n,edge)) end
+                dl:PathFillConvex(fill)
+                dl:PathClear()
             end
-            if selected then arc(edge+3,first,last,tint(cl.def,1),2.2) end
-            local r = (radius + hub)/2
-            local x, y = 260+r*math.cos(angle), 270+r*math.sin(angle)
+            if h>.02 and #slots>1 then arc(radius+7*h+3,first+.03,last-.03,tint(cl.def,h),2.2) end
+            local r=(radius+hub)/2+3*h
+            local x,y=mx+r*math.cos(angle),my+r*math.sin(angle)
             local white = blocked and imgui.ImVec4(cl.text.x,cl.text.y,cl.text.z,.55)
                 or (selected and imgui.ImVec4(.98,.98,.98,1) or nil)
             local glyph = fastGlyph(entry)
-            imgui.PushFont(fa_font[4])
+            imgui.PushFont(fa_font[5])
             local width = imgui.CalcTextSize(glyph).x
             imgui.PopFont()
-            gui.FaText(x-width/2,y-18,glyph,fa_font[4],white)
+            gui.FaText(x-width/2,y-21-2*h,glyph,fa_font[5],white)
             local label = entry.name and entry.name ~= '' and entry.name or u8'Без названия'
-            if fastFolder(entry) then label = label .. u8' ›' end
-            text(label,x,y+4,math.max(80,math.min(128,r*math.sin(spacing*.48)*2)),font[3],white)
+            if fastFolder(entry) then label=label..u8' ›' elseif not selected then label=u8(fastSettings.short(u8:decode(label))) end
+            menu.scrollLabel=selected and label or nil
+            local width=math.min(radius*.7,2*r*math.sin(math.min(1.57,spacing*.42)))
+            text(label,x,y+9,width,radius<165 and font[2] or selected and bold_font[1] or font[3],white)
         end
-        dl:AddCircleFilled(center,hub,tint(cl.tab,.92),64)
+        dl:AddCircleFilled(center,hub,tint(cl.tab,1),64)
         dl:AddCircle(center,hub,tint(cl.line,.9),64,1.5)
         local current = menu.folders[#menu.folders]
         local entry = activeSlot and slots[activeSlot]
         local title = current and current.name or u8'Быстрый доступ'
-        local subtitle = current and u8'Назад' or u8'Закрыть'
+        local subtitle = current and u8'назад' or u8'Закрыть'
         if entry then
             local command, _, blocked = fastCommand(entry)
             title = entry.name and entry.name ~= '' and entry.name or u8'Без названия'
-            if entry.kind == 'page' then subtitle = u8'Следующая страница'
-            elseif fastFolder(entry) then subtitle = u8('Команд: ' .. #(entry.items or {}))
-            elseif blocked then subtitle = u8'Недоступно'
+            if entry.kind == 'page' then subtitle = u8'следующая страница'
+            elseif fastFolder(entry) then subtitle = u8(#(entry.items or {}) .. ' команд')
+            elseif blocked then subtitle = u8'недоступно'
             elseif command then subtitle = '/' .. command
             else subtitle = u8'Команда не задана' end
-            local angle = -math.pi/2+(activeSlot-1)*spacing
-            arc(hub-3,angle-.42,angle+.42,tint(cl.def,1),2.6)
+            local angle = #slots==1 and -math.pi/2 or -math.pi/2+(activeSlot-.5)*spacing
+            local sweep=math.max(.35,spacing*.42)
+            arc(hub-3,angle-sweep,angle+sweep,tint(cl.def,1),2.6)
         elseif #slots == 0 then
             title = u8'Пусто'
         end
-        text(title,260,253,hub*1.78,bold_font[1])
-        text(subtitle,260,272,hub*1.84,font[2])
-
-        local player = imgui.fitText(u8(menu.target.nick) .. '  ' .. menu.target.id, 232)
+        text(title,mx,my-((entry or current) and 17 or 9),hub*1.7,bold_font[1])
+        if entry or current then text(subtitle,mx,my+2,hub*1.85,font[2],imgui.ImVec4(cl.text.x,cl.text.y,cl.text.z,.62)) end
+        local player=menu.target and (u8(menu.target.nick)..' ['..menu.target.id..']') or u8'игрок не выбран'
+        local function panel(y,w,color)
+            dl:AddRectFilled(imgui.ImVec2(cx-w,origin.y+y),imgui.ImVec2(cx+w,origin.y+y+32),tint(color,1),10)
+        end
         imgui.PushFont(font[2])
-        local chip = imgui.CalcTextSize(player)
+        local half=math.min(118,imgui.CalcTextSize(player).x/2+21)
         imgui.PopFont()
-        local chipY = 270-radius-36
-        dl:AddRectFilled(imgui.ImVec2(cx-chip.x/2-10,origin.y+chipY),
-            imgui.ImVec2(cx+chip.x/2+10,origin.y+chipY+23),tint(cl.def,1),11)
-        text(player,260,chipY+4,232,font[2],imgui.ImVec4(1,1,1,1))
-        text(u8'Сектор — выбрать   Центр — назад',260,270+radius+12,340,font[2])
+        panel(top,half,cl.line)
+        text(player,mx-7,top+8,half*2-32,font[2])
+        gui.FaText(mx+half-19,top+8,fa.ANGLE_DOWN,fa_font[2])
+        text(u8'Сектор — выбрать   Центр — назад',mx,my+radius+14,340,font[2],imgui.ImVec4(cl.text.x,cl.text.y,cl.text.z,.72))
+        if menu.people then
+            local count=math.min(rows,#menu.people-menu.offset)
+            local function option(i,label)
+                local y=top+i*36
+                panel(y,154,activeSlot==-1-i and cl.def or cl.line)
+                text(label,mx,y+8,296,font[2])
+            end
+            option(1,#menu.people==0 and u8'Никого в радиусе 15 м' or u8'Без игрока')
+            for i=1,count do
+                local t=menu.people[menu.offset+i]
+                option(i+1,u8(('%s [%d]    %.1f м'):format(t.nick,t.id,t.distance)))
+            end
+            if #menu.people>rows then option(rows+2,u8('Ещё   '..(1+menu.offset/rows)..' / '..math.ceil(#menu.people/rows))) end
+        end
         if selectedSlot ~= nil then
             if fastInput.trace then print('[SM] Fast sector=' .. selectedSlot .. ' page=' .. menu.page) end
-            if selectedSlot == 0 then
+            if selectedSlot<0 then fastSettings.choose(menu,selectedSlot,rows)
+            elseif selectedSlot == 0 then
                 if #menu.lists > 1 then table.remove(menu.lists); table.remove(menu.folders); menu.page = 1
-                else windows.fast[0], fastWheel = false,nil end
+                menu.pop=.22;menu.hover={};menu.since=fastInput.time
+                else menu.closing=true end
             else
                 local entry = slots[selectedSlot]
                 if entry.kind == 'page' then menu.page = menu.page % pages + 1
+                menu.pop=.22;menu.hover={};menu.since=fastInput.time
                 elseif fastFolder(entry) then
                     menu.lists[#menu.lists+1] = entry.items or {}
                     menu.folders[#menu.folders+1] = entry
                     menu.page = 1
-                elseif fastSelectAction(entry, menu.target) then windows.fast[0], fastWheel = false,nil end
+                menu.pop=.22;menu.hover={};menu.since=fastInput.time
+                elseif fastSelectAction(entry, menu.target) then menu.closing=true end
             end
         end
         imgui.End()
@@ -12746,7 +13781,7 @@ win.fast = imgui.OnFrame(
 )
 
 local roleplayStopFrame = imgui.OnFrame(function()
-    return activeRoleplay ~= nil and not gameCallFast(isPauseMenuActive)
+    return not scene_active and activeRoleplay ~= nil and not gameCallFast(isPauseMenuActive)
         and not gameFlag(isGamePaused) and not mobileKeyboardVisible()
 end, function()
     local display = rawImgui.GetIO().DisplaySize
@@ -12811,9 +13846,14 @@ win.action = imgui.OnFrame(
 -- Do not depend on the legacy main-loop window flag or a scaled ImGui window.
 win.stat=rawImgui.OnFrame(
     function()
-        return uiReady and setting.stat_on_screen.func==true
-            and not scene_active and not neoTimers.moving and not hall.marker.moving
-            and (windows.main[0] or not gameFlag(isPauseMenuActive))
+        if not uiReady or scene_active or neoTimers.moving or hall.marker.moving or gameFlag(isPauseMenuActive) then
+            hall.onlineAlpha=0;return false
+        end
+        local cfg=setting.stat_on_screen
+        local visual=setting.visual or {}
+        local step=visual.reduced and 1 or rawImgui.GetIO().DeltaTime*6*math.max(.25,math.min(2,(tonumber(visual.speed) or 100)/100))
+        hall.onlineAlpha=math.max(0,math.min(1,(hall.onlineAlpha or 0)+(cfg.func and step or -step)))
+        return hall.onlineAlpha>0
     end,
     function()
         local c=hall.context()
@@ -12828,6 +13868,7 @@ win.stat=rawImgui.OnFrame(
         if oldH and oldH>0 then y=y*display.y/oldH end
         local scale=math.min(imgui.getScale() or 1,(display.x-12)/card.w,(display.y-12)/card.h)
         local w,h=card.w*scale,card.h*scale
+        if windows.main[0] and (tab=='stat' or (tab=='settings' and tab_settings==19)) and hall.onlineMenuRight and hall.onlineMenuRight+w+12>display.x then return end
         x=math.max(w/2+6,math.min(display.x-w/2-6,x))
         y=math.max(h/2+6,math.min(display.y-h/2-6,y))
         local left,top=imgui.dragRect('online_hud',x-w/2,y-h/2,w,h,windows.main[0],function(nx,ny,d)
@@ -12835,7 +13876,7 @@ win.stat=rawImgui.OnFrame(
         end,{priority=20,capture=true})
         x,y=left+w/2,top+h/2
         local opacity=math.max(.15,math.min(1,(tonumber(setting.stat_on_screen.visible)or 100)/100))
-        rawImgui.PushStyleVarFloat(rawImgui.StyleVar.Alpha,opacity)
+        rawImgui.PushStyleVarFloat(rawImgui.StyleVar.Alpha,opacity*hall.onlineAlpha)
         neoHud.paintOnline(c,rawImgui,rawImgui.GetForegroundDrawList(),card,x-w/2,y-h/2,scale)
         rawImgui.PopStyleVar()
     end
@@ -13115,33 +14156,9 @@ end
 
 --> Акценты
 function register_state_radio_commands()
-sampRegisterChatCommand('r', function(text_accents_r) 
-	if setting.teg_r ~= '' and setting.teg_r ~= ' ' and text_accents_r ~= '' and not setting.accent.func then
-		sampSendChat('/r [' .. u8:decode(setting.teg_r)..']: ' .. text_accents_r)
-	elseif setting.teg_r == '' and text_accents_r ~= '' and setting.accent.func and setting.accent.r and setting.accent.text ~= '' then
-		sampSendChat('/r [' .. u8:decode(setting.accent.text) .. ' акцент]: ' .. text_accents_r)
-	elseif setting.teg_r ~= '' and setting.teg_r ~= ' ' and text_accents_r ~= '' and setting.accent.func and setting.accent.r and setting.accent.text ~= '' then
-		sampSendChat('/r [' .. u8:decode(setting.teg_r) .. '][' .. u8:decode(setting.accent.text) .. ' акцент]: ' .. text_accents_r)
-	else
-		sampSendChat('/r ' .. text_accents_r)
-	end 
-end)
-
-sampRegisterChatCommand('s', function(text_accents_s) 
-	if text_accents_s ~= '' and setting.accent.func and setting.accent.s and setting.accent.text ~= '' then
-		sampSendChat('/s [' .. u8:decode(setting.accent.text)..' акцент]: ' .. text_accents_s)
-	else
-		sampSendChat('/s ' .. text_accents_s)
-	end 
-end)
-
-sampRegisterChatCommand('f', function(text_accents_f) 
-	if text_accents_f ~= '' and setting.accent.func and setting.accent.f and setting.accent.text ~= '' then
-		sampSendChat('/f [' .. u8:decode(setting.accent.text)..' акцент]: ' .. text_accents_f)
-	else
-		sampSendChat('/f ' .. text_accents_f)
-	end 
-end)
+    for _,channel in ipairs({'r','s','f'}) do
+        sampRegisterChatCommand(channel,function(body) neoChat.radio(channel,body) end)
+    end
 end
 
 --> Прочие функции
@@ -13173,6 +14190,7 @@ function start_other_cmd(cmd_func, arguments)
                         bl_info={},id=arg_id,nick=sampGetPlayerNickname(arg_id),history={}
                     }
                     run_sob=true
+                    text_sob_chat='';wait_book={0,false}
                 end
 			end
 		end
@@ -13326,13 +14344,15 @@ end
 
 function bug_fix_input() fix_bug_input_bool = false end
 
-function start_sob_cmd(rp_sob_z,fromQueue)
+function start_sob_cmd(rp_sob_z,fromQueue,candidate)
+    candidate=candidate or sob_info
+    if not hall.sobCurrent(candidate) or #rp_sob_z==0 then return false end
 	local rp_sob = {}
 	for i = 1, #rp_sob_z do
 		table.insert(rp_sob, rp_sob_z[i])
 	end
     if neo.roleplayBusy(fromQueue) then
-        if #rp_sob>0 and neo.enqueueRoleplay('interview',rp_sob) then return end
+        if #rp_sob>0 and neo.enqueueRoleplay('interview',rp_sob,candidate) then return #neo.roleplayQueue>0 and neo.roleplayQueue[#neo.roleplayQueue].first==rp_sob end
         hall.notify('{FF5345}[SH] {FFFFFF}У Вас уже запущена отыгровка! Используйте {ED95A8}/stop{FFFFFF}, чтобы остановить её.',3000)
         return
     end
@@ -13340,6 +14360,7 @@ function start_sob_cmd(rp_sob_z,fromQueue)
 	if #rp_sob ~= 0 then
 		startRoleplay(function(wait)
 			for i = 1, #rp_sob do
+                if not hall.sobCurrent(candidate) then return end
 				if rp_sob[i]:find('%{min_level_sob%}') then
 					rp_sob[i] = rp_sob[i]:gsub('%{min_level_sob%}', setting.sob.min_exp)
 				end
@@ -13347,7 +14368,7 @@ function start_sob_cmd(rp_sob_z,fromQueue)
 					rp_sob[i] = rp_sob[i]:gsub('%{min_law_sob%}', setting.sob.min_law)
 				end
 				if rp_sob[i]:find('%{id_sob%}') then
-					rp_sob[i] = rp_sob[i]:gsub('%{id_sob%}', sob_info.id)
+					rp_sob[i] = rp_sob[i]:gsub('%{id_sob%}', candidate.id)
 				end
 				if rp_sob[i]:find('%{myid%}') then
 					rp_sob[i] = rp_sob[i]:gsub('%{myid%}', my.id)
@@ -13356,30 +14377,24 @@ function start_sob_cmd(rp_sob_z,fromQueue)
 					rp_sob[i] = rp_sob[i]:gsub('%{mynickrus%}', setting.name_rus)
 				end
 				if rp_sob[i]:find('%{waitwbook%}') then
-					if wait_book[2] then
-						wait(400)
-						windows.action[0] = true
-						dialog_act.status = true
-						
-						
-						neoNative.call('addOneOffSound',0,0,0,1058)
-						while true do wait(0)
-							
-								local bool_return = 0
-								
-								if bool_return == #dec_key then
-									dialog_act.status = false
-									
-									break
-								end
-						end
-					end
+                    if wait_book[2] then
+                        wait_book={0,false}
+                        hall.tone('roleplay')
+                        dialog_act.status,dialog_act.info,dialog_act.choice=true,{u8'Продолжить'},nil
+                        windows.action[0]=true
+                        repeat wait(0) until dialog_act.choice or not windows.action[0] or not hall.sobCurrent(candidate)
+                        local confirmed=dialog_act.choice==1
+                        clearRoleplayDialog()
+                        if not confirmed then return end
+                    end
 				else
-					sampSendChat(u8:decode(sex_decode(rp_sob[i])))
+					if rp_sob[i]:match('^/givewbook%s') then candidate.bookUntil=runtimeTime()+20;wait_book={0,false} end
+                    sampSendChat(u8:decode(sex_decode(rp_sob[i])))
 					wait(2200)
 				end
 			end
 		end)
+        return true
 	end
 end
 
@@ -13404,15 +14419,7 @@ function on_hot_key(id_pr_key)
 			end
 		end
 		
-		if #setting.shp ~= 0 then
-			for j = 1, #setting.shp do
-				if #setting.shp[j].key[2] ~= 0 then
-					if pressed_key == tostring(table.concat(setting.shp[j].key[2], ' ')) and not edit_key then
-						cmd_shpora_open('', tostring(setting.shp[j].UID) .. setting.shp[j].cmd)
-					end
-				end
-			end
-		end
+
 		
 end
 
@@ -13812,17 +14819,10 @@ function auto_report_fire(text_send, bool_func_enter)
 	end)
 end
 
-function cmd_shpora_open(argument, cmd_name)
-	for i = 1, #setting.shp do
-		if tostring(setting.shp[i].UID) .. setting.shp[i].cmd == cmd_name then
-			windows.shpora[0] = not windows.shpora[0]
-            if hall.winter.resetExtra then hall.winter.resetExtra('Shpora') end
-			text_shpora = setting.shp[i].text
-		end
-	end
-end
 
-function cmd_start(argument, cmd_name, fromQueue) --> Запуск команды
+
+function cmd_start(argument, cmd_name, fromQueue,wheelTarget) --> Запуск команды
+        if wheelTarget and not fastStillSelected(wheelTarget) then return false end
 
 	local CMD --> Вся команда
 	local ARG = {} --> Для аргументов
@@ -13837,23 +14837,33 @@ function cmd_start(argument, cmd_name, fromQueue) --> Запуск команд�
 	end
 	
     if CMD.enabled == false then return end
-    if (tonumber(setting.rank) or 0) < (tonumber(CMD.rank) or 1) then
-        local name=CMD.cmd or ''
-        local lecture=name:match('^lekmz%d*$') or name:match('^lekcl%d*$') or name:match('^lekgov%d*$') or name:match('^lekarmy%d*$')
-            or name:match('^lekfd%d*$') or name:match('^lekzeks%d*$') or name:match('^lektsr%d*$')
-        if lecture and tonumber(CMD.rank)==5 then hall.notify('{FF5345}[SH]{FFFFFF} Лекции доступны с 5 ранга.',3000)
-        else sampAddChatMessage('[SM] Команда доступна с '..tostring(CMD.rank)..' ранга.', 0xFF5345) end
+    if wheelTarget and wheelTarget.id==-1 then
+        for _,act in ipairs(CMD.act or {}) do
+            if tostring(act[2]):find('{target}',1,true) then
+                hall.notify('[SH] Выберите игрока в верхней части круга.',2500)
+                return
+            end
+        end
+    end
+    local rank=tonumber(setting.rank) or 0
+    if hall.lecture(CMD.cmd) and rank<5 then
+        hall.notify('{FF5345}[SH]{FFFFFF} Лекции доступны с 5 ранга.',3000)
         return
     end
-    if neoAfind.queueRoleplay(argument,cmd_name) then return end
+    if rank < (tonumber(CMD.rank) or 1) then
+        sampAddChatMessage('[SM] Команда доступна с '..tostring(CMD.rank)..' ранга.',0xFF5345)
+        return
+    end
+    if neoAfind.queueRoleplay(argument,cmd_name,wheelTarget) then return end
     if neo.roleplayBusy(fromQueue) then
-        if neo.enqueueRoleplay('command',tostring(argument or ''),cmd_name) then return end
+        if neo.enqueueRoleplay('command',tostring(argument or ''),cmd_name,wheelTarget) then return end
         hall.notify('{FF5345}[SH] {FFFFFF}У Вас уже запущена отыгровка! Используйте {ED95A8}/stop{FFFFFF}, чтобы остановить её.',3000)
         return
     end
     CMD = deepcopy(CMD)
     for _,action in ipairs(CMD.act or {}) do
         local text=tostring(action[2] or '')
+        if text:match('^%s*/heal%s') and text:find('{pricelec}',1,true) and not hall.healPrice() then return end
         for _,key in ipairs({'crypto','stocks'}) do
             if text:find('{price'..key..'}',1,true) and (tonumber(setting.price[2][key]) or 0)<=0 then
                 hall.notify('{ED95A8}[SH] {FFFFFF}Укажите цену '..(key=='crypto' and 'криптовалюты' or 'акций')..' в разделе «Ценовая политика».',2500)
@@ -13863,7 +14873,12 @@ function cmd_start(argument, cmd_name, fromQueue) --> Запуск команд�
     end
     argument = tostring(argument or '')
     local function canSend(text)
+        if wheelTarget and not fastStillSelected(wheelTarget) then return false end
         if not isSampAvailable() or text == '' or text:find('[%c]') then return false end
+        if text:match('^/heal%s+%d+%s*$') then
+            hall.notify('{ED95A8}[SH] {FFFFFF}Укажите цену лечения в разделе «Ценовая политика».',3000)
+            return false
+        end
         if not CMD.neo_pc then return true end
         for tag in text:gmatch('%b{}') do
             local body = tag:sub(2, -2)
@@ -13986,7 +15001,17 @@ function cmd_start(argument, cmd_name, fromQueue) --> Запуск команд�
 						extracted_str[i][2] = 'Уважаемый'
 						hall.notify('{FF5345}[SH] {FFFFFF}Параметр ' .. val .. ' не обнаружил игрока. Игрок не в сети, либо это Вы.',3000)
 					end
-				elseif val == '{med7}' then
+				elseif val:match('^{getlevel%[%d+%]}$') then
+                    local id=tonumber(val:match('%d+'))
+                    local score=0
+                    if sampIsPlayerConnected(id) then
+                        score=neoNative.has('sampGetPlayerScore') and tonumber((neoNative.call('sampGetPlayerScore',id))) or nil
+                        if not score and hall.scores and os.time()-hall.scoreTime<60 and hall.scoreServer==neoNative.serverKey() then
+                            score=tonumber((hall.scores[id] or {}).score)
+                        end
+                    end
+                    extracted_str[i][2]=tostring(score or 0)
+                elseif val == '{med7}' then
 					extracted_str[i][2] = setting.price[1].mc[1]:gsub('%D', '')
 				elseif val == '{med14}' then
 					extracted_str[i][2] = setting.price[1].mc[2]:gsub('%D', '')
@@ -14075,7 +15100,7 @@ function cmd_start(argument, cmd_name, fromQueue) --> Запуск команд�
 				elseif val == '{pricemeh3}' then
 					extracted_str[i][2] = setting.price[2].meh[3]
 				elseif val == '{target}' then
-					extracted_str[i][2] = targ_id or -1
+					extracted_str[i][2] = wheelTarget and wheelTarget.id or targ_id or -1
 				elseif val == '{city}' or val == '{square}' then
                     local x,y=fastCoords(getCharCoordinates,PLAYER_PED or playerPed)
                     if not x then
@@ -14113,7 +15138,9 @@ function cmd_start(argument, cmd_name, fromQueue) --> Запуск команд�
 					end
 				elseif val:find('{random%[(%d+)%]%[(%d+)%]}') then
 					local min_number, max_number = val:match('{random%[(%d+)%]%[(%d+)%]}')
-					local random_number = math.random(tonumber(min_number), tonumber(max_number))
+					local low,high=tonumber(min_number),tonumber(max_number)
+                    if low>high or high>2147483647 then hall.notify('Неверный диапазон тега random.',3000);return '' end
+                    local random_number = math.random(low,high)
 					extracted_str[i][2] = tostring(random_number)
 
 				elseif val == nil then
@@ -14173,6 +15200,9 @@ function cmd_start(argument, cmd_name, fromQueue) --> Запуск команд�
 					local value=CMD.var[i_var].value
                         if CMD.var[i_var].name=='smi_tag' and CMD.neo_catalog_group=='smi' then
                             value=({[16]=u8'СМИ ЛС',[17]=u8'СМИ ЛВ',[18]=u8'СМИ СФ'})[setting.org] or value
+                        end
+                        for argIndex,arg in ipairs(CMD.arg) do
+                            value=value:gsub(escape_pattern('{'..arg.name..'}'),function() return u8(ARG[argIndex]) end)
                         end
                         local text_conv = tag_converter(value)
 					text = text:gsub(escape_pattern(var_format), function() return text_conv end)
@@ -14256,13 +15286,25 @@ function cmd_start(argument, cmd_name, fromQueue) --> Запуск команд�
 							wait(600)
 						end
 					end
-					if CMD.send_end_mes or i ~= #CMD.act then
-						local text = u8:decode(arg_and_var_and_tag_conv(v[2]))
-                        if not canSend(text) then return end
+					local text = u8:decode(arg_and_var_and_tag_conv(v[2]))
+                    local app=v[2]:find('{PhoneApp[',1,true) and text:match('^%s*{PhoneApp%[(%d+)%]}%s*$')
+                    if v[2]:match('^%s*{spcar}%s*$') then
+                        if not neoNative.has('sampSendDialogResponse') or not neoNative.dialogKnownClear() then
+                            hall.notify('Меню транспорта сейчас недоступно.',3000);return
+                        end
+                        hall.spawnMenu={untilTime=os.time()+5,org=setting.org,server=neoNative.serverKey(),owner=my.id}
+                        sampSendChat('/lmenu')
+                    elseif app then
+                        if not neoNative.has('sendCef') then hall.notify('Открытие приложений недоступно в этой сборке.',3000);return end
+                        sampSendChat('/phone')
+                        local ok,res=neoNative.try('sendCef','launchedApp|'..app)
+                        sampSendChat('/phone')
+                        if not ok or res==false then hall.notify('Не удалось открыть приложение.',3000);return end
+                    elseif CMD.send_end_mes or i ~= #CMD.act then
+						if not canSend(text) then return end
                         sampSendChat(text)
 					else
-						local text = u8:decode(arg_and_var_and_tag_conv(v[2]))
-                        if not canSend(text) then return end
+						if not canSend(text) then return end
                         if type(sampSetChatInputEnabled) == 'function' and type(sampSetChatInputText) == 'function' then
                             sampSetChatInputEnabled(true)
                             sampSetChatInputText(text)
@@ -14278,11 +15320,11 @@ function cmd_start(argument, cmd_name, fromQueue) --> Запуск команд�
                         return
                     end
                     if i > 1 then wait(delay) end
-                    if not isSampAvailable() then return end
+                    if not canSend(line) then return end
                     sampSendChat(line)
                     if v[3] then return end
                 elseif v[1] == 'SEND_DIALOG' or v[1] == 'SELECT_DIALOG_ROW' then
-                    local ok,reason=neo.dialogAction(neoNative,v,i,delay,wait,arg_and_var_and_tag_conv,u8,isSampAvailable)
+                    local ok,reason=neo.dialogAction(neoNative,v,i,delay,wait,arg_and_var_and_tag_conv,u8,function() return isSampAvailable() and (not wheelTarget or fastStillSelected(wheelTarget)) end)
                     if not ok then
                         sampAddChatMessage('[SM] '..u8:decode(reason),0xFF5345)
                         return
@@ -14382,112 +15424,257 @@ end
 members = {}
 cloth = false
 lastDialogWasActive = 0
-dont_show_me_members = false
-script_cursor = false
-fontes = renderCreateFont('Trebuchet MS', setting.mb.size, setting.mb.flag)
-members_wait = {
-	members = false,
-	next_page = {
-		bool = false,
-		i = 0
-	}
-}
-org = {
-	name = 'Организация',
-	online = 0,
-	afk = 0
-}
 
-local membersFrame = rawImgui.OnFrame(function()
-    return setting.mb.func and not scene_active and gameFlag(isSampAvailable)
-        and not gameFlag(isPauseMenuActive) and (not setting.mb.dialog or not gameFlag(sampIsDialogActive))
-end, function()
-    local display = rawImgui.GetIO().DisplaySize
-    local dl = windows.main[0] and rawImgui.GetForegroundDrawList() or rawImgui.GetBackgroundDrawList()
-    local size = math.max(9, math.min(50, tonumber(setting.mb.size) or 12))
-    local spacing = math.max(size + 2, tonumber(setting.mb.dist) or 21)
-    local pos=setting.mb.pos or {};local x=tonumber(pos.x) or display.x-30
-    if tonumber(pos.width) and tonumber(pos.width)>0 then x=x*display.x/tonumber(pos.width) end
-    local y=tonumber(pos.y) or display.y/3
-    if tonumber(pos.height) and tonumber(pos.height)>0 then y=y*display.y/tonumber(pos.height) end
-    local alpha = math.max(0, math.min(255, math.floor((tonumber(setting.mb.vis) or 70) * 2.55)))
-    local rows={}
-    local function row(text,color)
-        rows[#rows+1]={text=u8(text),color=color}
+script_cursor = false
+members_wait={members=false,after=0}
+org={name='Организация',online=0,afk=0}
+-- State is bound to one character, server and organization. Publish only a complete list.
+do
+    local m=members_wait
+    local function clear()
+        m.pending,m.members=nil,false
+        m.after=os.time()+2
     end
-    local title = ('%s | Онлайн: %s'):format(org.name or 'Организация', org.online or #members)
-    if setting.mb.afk then title = title .. (' (%d в АФК)'):format(org.afk or 0) end
-    row(title, neoParity.memberColor("title"))
-    if #members == 0 then
-        row(org.name == 'Гражданин' and 'Вы не состоите в организации' or 'Ожидание списка /members', setting.mb.color.default)
+    m.abort=clear
+    function m.reset()
+        clear()
+        m.after=0
+        m.manual=nil
+        members={}
+        org={name='Организация',online=0,afk=0}
+        m.hud=nil
+        smartFormation.cache=nil
+        wait_mb=0
     end
-    local visibleCount=0
-    local limit=tonumber(setting.mb.max_visible) or 0
-    for _,member in ipairs(members) do
-        local rank=type(member.rank)=='table' and tonumber(member.rank.count) or nil
-        if hall.memberRankVisible(rank) then
-            if limit>0 and visibleCount>=limit then break end
-            local label=member.nick
-            if setting.mb.rank and rank then label=('[%d] %s'):format(rank,label) end
-            if setting.mb.id then label=label..(' (%s)'):format(member.id) end
-            if setting.mb.afk then label=label..(' (AFK: %d)'):format(member.afk) end
-            if setting.mb.warn then label=label..(' (W: %d)'):format(member.warns) end
-            row(label,setting.mb.form and member.uniform and neoParity.memberColor('work') or setting.mb.color.default)
-            visibleCount=visibleCount+1
+    function m.session()
+        local server,oid=formationServer(),tonumber(setting.org)
+        local online=server~='' and neoNative.flag('isSampAvailable')
+            and (not neoNative.has('sampIsLocalPlayerSpawned') or neoNative.flag('sampIsLocalPlayerSpawned'))
+            and (not neoNative.has('sampGetGamestate') or neoNative.connected())
+        local player=online and neoNative.localId(PLAYER_PED or playerPed) or nil
+        if m.server~=server or m.oid~=oid or m.player~=player or m.online~=online or m.config~=setting.mb or m.enabled~=setting.mb.func then
+            m.reset()
+            m.server,m.oid,m.player,m.online,m.config,m.enabled=server,oid,player,online,setting.mb,setting.mb.func
         end
+        if m.pending and os.time()>=m.pending.deadline then clear() end
+        return online and setting.mb.func
     end
-    local face=font[3]
-    rawImgui.PushFont(face,size)
-    local widest=1
-    for _,entry in ipairs(rows) do entry.width=rawImgui.CalcTextSize(entry.text).x;widest=math.max(widest,entry.width) end
-    rawImgui.PopFont()
-    local w=math.min(display.x-12,widest)
-    local maxRows=math.max(1,math.floor((display.y-12-size)/spacing)+1)
-    local h=math.min(display.y-12,(math.min(maxRows,#rows)-1)*spacing+size)
-    local left,top=imgui.dragRect('members_hud',setting.mb.invers and x or x-w,y,w,h,
-        windows.main[0] and not neoTimers.moving and not hall.marker.moving,function(nx,ny,d)
-            setting.mb.pos={x=setting.mb.invers and nx or nx+w,y=ny,width=d.x,height=d.y};queueSettingsSave()
-        end,{priority=21,capture=true})
-    for i,entry in ipairs(rows) do
-        if i>maxRows then break end
-        local argb=tonumber(entry.color) or 0xFFFFFFFF
-        local hex=('%08X'):format(argb % 0x100000000)
-        local r,g,b=tonumber(hex:sub(3,4),16),tonumber(hex:sub(5,6),16),tonumber(hex:sub(7,8),16)
-        local tint=rawImgui.GetColorU32Vec4(rawImgui.ImVec4(r/255,g/255,b/255,alpha/255))
-        local tx=setting.mb.invers and left or math.max(left,left+w-entry.width)
-        dl:AddTextFontPtr(face,size,rawImgui.ImVec2(tx,top+(i-1)*spacing),tint,entry.text)
+    function m.request(manual)
+        if not m.session() or m.members or os.time()<m.after or smartFormation.fetching
+            or neoPolice.wantedRequest or neoLicense.pending or neoLicense.lookup or activeRoleplay
+            or mobileKeyboardVisible() or neoNative.flag('sampIsChatInputActive')
+            or gameFlag(sampIsDialogActive) or gameFlag(isPauseMenuActive) or gameFlag(isGamePaused) then return false end
+        if s_na=='VC' then
+            wait_mb=15
+            if manual then return pcall(sampSendChat,'/members') end
+            return false
+        end
+        m.pending={deadline=os.time()+8,rows={},ids={},pages={},count=0}
+        m.members=true
+        wait_mb=15
+        local ok,result=pcall(sampSendChat,'/members')
+        if not ok or result==false then clear();return false end
+        return true
     end
-end)
-membersFrame.HideCursor = true
+    local function trim(v) return v:match('^%s*(.-)%s*$') end
+    function m.parse(line)
+        local color=line:match('^%s*{(%x+)}')
+        local plain=line:gsub('{%x+}',''):gsub('%(Вы%)',''):gsub('%(%d+ дней%)','')
+        local nick,pid,rankName,rank,tail=plain:match('^%s*(.-)%((%d+)%)%s+([^%(%)]-)%((%d+)%)%s+(.+)$')
+        if not pid then return end
+        local id=tonumber(pid)
+        local identity=trim(nick):match('([A-Za-z][A-Za-z0-9_]+)$')
+        if not identity or not id or id>1003 or tonumber(rank)<1 then return end
+        local warns,afk,muted=tail:match('^(%d+)%s*%[%d+%]%s*/%s*(%d+)(.-)\t')
+        if not warns then warns,afk=tail:match('^(%d+)%s*%((%d+)') end
+        if not warns then
+            warns,afk,muted=tail:match('^(%d+)%s*%[%d+%]%s*/%s*(%d+)(.*)$')
+        end
+        if not warns then return end
+        muted=trim(muted or ''):gsub('^/%s*','')
+        return {id=id,nick=trim(nick),identity=identity,rank={count=tonumber(rank)},rank_name=trim(rankName),
+            warns=tonumber(warns),afk=tonumber(afk),muted=muted,uniform=color and color:upper()=='90EE90' or false}
+    end
+    smartFormation.parseMember=m.parse
+    function m.accept(id,title,text)
+        if id~=2015 or not m.pending then return end
+        if not m.session() or not m.pending then return end
+        local p=m.pending
+        local function finish()
+            clear()
+            sampSendDialogResponse(id,0,0,'')
+            return false
+        end
+        local plain=title:gsub('{%x+}','')
+        local online=tonumber(plain:match('В сети:%s*(%d+)'))
+        local name=trim(plain:gsub('%s*%(В сети:%s*%d+%).*$',''))
+        if name=='' then name='Больница VC' end
+        if not online or online>1004 or p.pages[text] or p.count>=64
+            or p.name and (p.name~=name or p.total~=online)
+            or smartFormation.matchOrg and (smartFormation.matchOrg(name) or m.oid)~=m.oid then return finish() end
+        p.name,p.total,p.pages[text],p.count=name,online,true,p.count+1
+        local row,nextRow=-1,nil
+        for line in text:gmatch('[^\r\n]+') do
+            if line:find('Следующая страница',1,true) then nextRow=row
+            elseif not line:find('страница',1,true) then
+                local v=m.parse(line)
+                if v then
+                    local other=p.ids[v.id]
+                    if other and other~=v.identity then return finish() end
+                    if not other then
+                        p.ids[v.id]=v.identity
+                        p.rows[#p.rows+1]=v
+                    end
+                end
+            end
+            row=row+1
+        end
+        if #p.rows>online then return finish() end
+        if nextRow and nextRow>=0 then
+            p.deadline=os.time()+8
+            sampSendDialogResponse(id,1,nextRow,'')
+            return false
+        end
+        if #p.rows==online then
+            members=p.rows
+            org={name=name,online=online,afk=getAfkCount()}
+            m.hud=nil
+            smartFormation.cacheRows(members,online,m.server,m.oid,runtimeTime(),name)
+        end
+        return finish()
+    end
+end
 
 function activate_function_members()
     while true do
         wait(250)
-        if not smartFormation.fetching and setting.mb.func and gameFlag(isSampAvailable) and not activeRoleplay and not neoLicense.pending and not neoLicense.lookup and not neoPolice.wantedRequest
-            and not gameFlag(sampIsDialogActive) and not mobileKeyboardVisible()
-            and not gameFlag(isPauseMenuActive) and wait_mb == 0 then
-            members_wait.members = true
-            members_wait.rows = nil
-            dont_show_me_members = false
-            sampSendChat('/members')
-            wait_mb = 27
-        end
+        if setting.mb.func and wait_mb==0 then members_wait.request(false) end
     end
 end
-
-EXPORTS = {}
-
-function EXPORTS.sendRequest()
-	if not smartFormation.fetching and not sampIsDialogActive() then
-		members_wait.members = true
-		sampSendChat('/members')
-		
-		return true
-	end
-	
-	return false
+EXPORTS={}
+function EXPORTS.sendRequest() return members_wait.request(true) end
+do
+    local m=members_wait
+    local ui=rawImgui
+    local function rgba(color,alpha)
+        local hex=('%08X'):format((tonumber(color) or 0xFFFFFFFF)%4294967296)
+        return ui.GetColorU32Vec4(ui.ImVec4(tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255,tonumber(hex:sub(7,8),16)/255,alpha/255))
+    end
+    local function prepare(mb,face,size,flag,work,mask,limit)
+        local alpha=math.min(255,math.max(0,math.floor(mb.vis*2)))
+        local white,tint,normal=rgba(0xFFFFFFFF,alpha),rgba(work,alpha),rgba(mb.color.default,alpha)
+        local h={source=members,name=org.name,online=org.online,afk=org.afk,mask=mask,work=work,normal=mb.color.default,
+            face=face,size=size,flag=flag,vis=mb.vis,limit=limit,rank=mb.rank,id=mb.id,showAfk=mb.afk,warn=mb.warn,
+            tags=setting.mb_tags,form=mb.form,countdown=#members==0 and wait_mb or nil,rows={},parts={},width=0,
+            outline=flag>=4 and flag<=7 or flag>=12,shadow=flag>=8,italic=flag==2 or flag==3 or flag==6 or flag==7 or flag==10 or flag==11,
+            ink=rgba(0,alpha)}
+        local function part(label,color)
+            local text=u8(tostring(label))
+            h.parts[#h.parts+1]={text=text,color=color,offset=h.width}
+            h.width=h.width+face:CalcTextSizeA(size,100000,0,text).x
+        end
+        part(org.name..' ',tint);part('| ',white);part('Онлайн: ',tint);part(org.online,white)
+        if mb.afk then part(' (',tint);part(org.afk,white);part(' в АФК)',tint) end
+        h.title=h.width
+        local function row(label,color)
+            local text=u8(label)
+            local w=face:CalcTextSizeA(size,100000,0,text).x
+            h.width=math.max(h.width,w)
+            h.rows[#h.rows+1]={text=text,color=color,width=w}
+        end
+        if org.name=='Гражданин' then row('Вы не состоите в организации',normal)
+        elseif #members==0 then row(('Мемберс обновится через %d сек.'):format(wait_mb),normal)
+        else
+            local hidden=0
+            for _,e in ipairs(members) do
+                local rank=tonumber(e.rank and e.rank.count)
+                if hall.memberRankVisible(rank) then
+                    if limit>0 and #h.rows>=limit then hidden=hidden+1
+                    else
+                        local label=setting.mb_tags and e.nick or e.identity or e.nick
+                        if e.muted and e.muted~='' then label=label..' ('..e.muted..')' end
+                        if mb.rank and rank then label='['..rank..'] '..label end
+                        if mb.id then label=label..'('..e.id..')' end
+                        if mb.afk then label=label..' (AFK: '..e.afk..')' end
+                        if mb.warn then label=label..' (W: '..e.warns..')' end
+                        row(label,mb.form and e.uniform and tint or normal)
+                    end
+                end
+            end
+            if hidden>0 then row('Ещё в списке: '..hidden,normal) end
+        end
+        m.hud=h
+        return h
+    end
+    local function paint(dl,h,v,x,y)
+        local start=h.italic and dl.VtxBuffer.Size
+        local function write(dx,dy,tint)
+            dl:AddTextFontPtr(h.face,h.size,ui.ImVec2(x+dx,y+dy),tint,v.text)
+        end
+        if h.shadow then write(2,2,h.ink) end
+        if h.outline then write(-1,-1,h.ink);write(1,-1,h.ink);write(-1,1,h.ink);write(1,1,h.ink) end
+        write(0,0,v.color)
+        if start then
+            local buf=dl.VtxBuffer
+            local vertices=buf.Data
+            for i=start,buf.Size-1 do
+                local p=vertices[i].pos
+                p.x=p.x+(y+h.size-p.y)*.17
+            end
+        end
+    end
+    local frame=ui.OnFrame(function()
+        return setting.mb.func and not scene_active and gameFlag(isSampAvailable)
+            and not gameFlag(isPauseMenuActive) and (not setting.mb.dialog or not gameFlag(sampIsDialogActive))
+    end,function()
+        local mb=setting.mb
+        local flag=tonumber(mb.flag) or 5
+        local strong=flag==3 or flag==5 or flag==7 or flag==9 or flag==11 or flag==13
+        local face=strong and bold_font[1] or font[3]
+        local size=math.max(10,mb.size*1.35)
+        local mask=0
+        for i=1,10 do if hall.memberRankVisible(i) then mask=mask+2^(i-1) end end
+        local h=m.hud
+        local work=neoParity.memberColor('work')
+        local limit=tonumber(mb.max_visible) or 0
+        if not h or h.source~=members or h.name~=org.name or h.online~=org.online or h.afk~=org.afk
+            or h.face~=face or h.size~=size or h.flag~=flag or h.vis~=mb.vis or h.normal~=mb.color.default
+            or h.mask~=mask or h.work~=work or h.limit~=limit or h.form~=mb.form or h.showAfk~=mb.afk
+            or h.id~=mb.id or h.rank~=mb.rank or h.warn~=mb.warn or h.tags~=setting.mb_tags
+            or h.countdown~=(#members==0 and wait_mb or nil) then
+            h=prepare(mb,face,size,flag,work,mask,limit)
+        end
+        local display=ui.GetIO().DisplaySize
+        local dl=windows.main[0] and ui.GetForegroundDrawList() or ui.GetBackgroundDrawList()
+        local step=math.max(math.ceil(size)+2,mb.dist)
+        local pos=mb.pos or {}
+        local x,y=tonumber(pos.x) or display.x-30,tonumber(pos.y) or display.y/3
+        if (tonumber(pos.width) or 0)>0 then x=x*display.x/pos.width end
+        if (tonumber(pos.height) or 0)>0 then y=y*display.y/pos.height end
+        local w=math.min(display.x-12,h.width)
+        local height=math.min(display.y-12,step*#h.rows+9+size)
+        local left,top=imgui.dragRect('members_hud',mb.invers and x or x-w,y-step-9,w,height,
+            windows.main[0] and not neoTimers.moving and not hall.marker.moving,function(nx,ny,d)
+                mb.pos={x=mb.invers and nx or nx+w,y=ny+step+9,width=d.x,height=d.y}
+                queueSettingsSave()
+            end,{priority=21,capture=true,tap=function(dx,dy)
+                if dy<=step+5 and (mb.invers and dx<=h.title or not mb.invers and dx>=w-h.title) then
+                    m.manual=true
+                end
+            end})
+        local tx=mb.invers and left or left+w-h.title
+        for _,v in ipairs(h.parts) do paint(dl,h,v,tx+v.offset,top) end
+        local base=top+step+9
+        dl:AddLine(ui.ImVec2(tx,base-4),ui.ImVec2(tx+h.title,base-4),0xFFFFFFFF,1)
+        for i,v in ipairs(h.rows) do
+            local yy=base+(i-1)*step
+            if yy+size>display.y then break end
+            paint(dl,h,v,mb.invers and left or left+w-v.width,yy)
+        end
+    end)
+    frame.HideCursor=true
+    m.frame=frame
 end
-
 function getAfkCount()
 	local count = 0
 	for _, v in ipairs(members) do
@@ -14569,6 +15756,20 @@ hall.updater=(function()
     local limit=12*1024*1024
     local status='Ожидание проверки'
     local nextCheck,busy,offer,pending,lastNotice,installed=0,false
+    local failed,percent,current
+    local muted=imgui.ImVec4(.45,.45,.45,1)
+    local function description(m)
+        local text=m.text or m.changelog
+        if type(text)=='table' then
+            local rows={}
+            for _,line in ipairs(text) do
+                if type(line)=='string' then rows[#rows+1]=line end
+            end
+            text=table.concat(rows,'\n')
+        end
+        if type(text)~='string' or not text:find('%S') then return u8'Описание изменений не указано.' end
+        return text:gsub('\r\n','\n'):gsub('\r','\n'):gsub('%z','')
+    end
     local function version(s)
         local a,b,c=tostring(s):match('^(%d+)%.(%d+)%-neo%.(%d+)$')
         assert(a and #a<=4 and #b<=4 and #c<=6)
@@ -14611,7 +15812,7 @@ hall.updater=(function()
                     total=total+#chunk
                     if total>max then return nil,'size' end
                     parts[#parts+1]=chunk
-                    if progress then status='Загрузка: '..math.floor(total*100/max)..' из 100' end
+                    if progress then percent=math.floor(total*100/max) end
                 end
                 return 1
             end}
@@ -14642,7 +15843,7 @@ hall.updater=(function()
         return table.concat(parts)
     end
     local function fail(reason,silent)
-        busy=false;pending=nil;status=reason
+        busy=false;pending=nil;status=reason;failed=true;percent=nil;nextCheck=os.time()+1800
         if not silent then hall.notify('{FF5345}[SH] '..reason,4000,nil,true) end
     end
     local function fetch(path,max,progress,silent,done)
@@ -14653,7 +15854,11 @@ hall.updater=(function()
                 local success,data=pcall(download,path,max,progress)
                 if not success then fail('Ошибка загрузки с GitHub. Повторите позже.',silent);return end
                 lua_thread.create(function()
-                    if not pcall(done,data) then fail('Ошибка проверки или записи обновления',silent) end
+                    local complete,why=pcall(done,data)
+                    if not complete then
+                        print('[StateHelper Update] '..tostring(why))
+                        fail(progress and 'Файл не прошёл проверку. Установка отменена.' or 'Некорректные данные обновления.',silent)
+                    end
                 end)
             end)
             if not neoHttpPump then
@@ -14667,11 +15872,39 @@ hall.updater=(function()
         if not ok then fail('Не удалось запустить проверку',silent) end
     end
     local function blocked(auto)
-        return setting.first_start or run_sob or smartFormation.job or neo.roleplayBusy()
+        local p,air=hall.profiles,hall.broadcast
+        return setting.first_start or run_sob or smartFormation.job or smartFormation.fetching or neo.roleplayBusy()
+            or (p and (p.locked or p.loading)) or setting.mobile_profile_pending or script_ac.resetting
+            or scene_active or (members_wait and members_wait.members)
+            or (neoChat and (#neoChat.queue>0 or neoChat.documentDialog))
+            or (air and (air.run or air.live or air.pausedRun))
+            or actions_set.pending or actions_set.leaving or neoTimers.moving or (hall.marker and hall.marker.moving)
+            or sampIsDialogActive() or neoNative.flag('sampIsChatInputActive')
             or (auto and windows.main[0])
+    end
+    local function replace(path,old,data)
+        local base=path..'.pre-update-'..os.date('%Y%m%d-%H%M%S')
+        local dest,i=base..'.bak',1
+        while doesFileExist(dest) or doesDirectoryExist(dest) do
+            dest=base..'-'..i..'.bak';i=i+1
+        end
+        local function writeChecked(name,body)
+            local ok,written=pcall(neo.write,name,body)
+            local read,actual=pcall(resources.read,name,limit)
+            return ok and written and read and actual==body
+        end
+        if not writeChecked(dest,old) then return false,'Не удалось сохранить резервную копию.' end
+        print('[StateHelper Update] Backup: '..dest)
+        if writeChecked(path,data) then return true end
+        local ok,actual=pcall(resources.read,path,limit)
+        if ok and actual==old then return false,'Ошибка записи. Текущая версия сохранена.' end
+        if writeChecked(path,old) then return false,'Установка отменена. Предыдущая версия восстановлена.' end
+        print('[StateHelper Update] Restore manually: '..dest)
+        return false,'Ошибка восстановления. Копия рядом со скриптом: '..dest:match('[^/\\]+$')
     end
     local function install(auto)
         if busy or not offer or installed then return end
+        failed=false;percent=nil
         if blocked(auto) then
             pending=auto and 'auto' or 'manual'
             status='Установка после завершения действий'
@@ -14679,9 +15912,9 @@ hall.updater=(function()
         end
         pending=nil
         local m=offer
-        status='Загрузка обновления'
+        status='Загрузка обновления';percent=0
         fetch(m.artifact_commit..'/StateHelper-Mobile.lua',m.size_bytes,true,false,function(data)
-            status='Проверка файла'
+            status='Проверка файла';percent=nil
             assert(#data==m.size_bytes)
             local hash=require('sha256').new()
             for i=1,#data,4096 do
@@ -14699,28 +15932,34 @@ hall.updater=(function()
             local path=scr.path
             local old=assert(resources.read(path,limit))
             assert(old:find("script_version('"..scr.version.."')",1,true))
-            if settingsDirtyAt then assert(save()) end
-            assert(neo.write(path..'.pre-update.bak',old))
-            assert(neo.write(path,data))
+            if settingsDirtyAt and not save() then fail('Не удалось сохранить настройки. Установка отменена.');return end
+            local success,reason=replace(path,old,data)
+            if not success then fail(reason);return end
             installed=true;busy=false;offer=nil
             status='Установлено '..m.version..'. Перезапустите игру.'
             hall.notify('{55CC77}[SH] Установлена версия '..m.version,3500,nil,true)
             wait(800)
-            if not blocked(auto) then pcall(function() scr:reload() end) end
+            if not blocked(auto) then
+                local ok,result=pcall(function() return scr:reload() end)
+                if not ok or result==false then
+                    status='Файл установлен. Перезапустите игру.'
+                    hall.notify(status,4500,'warning')
+                end
+            end
         end)
     end
     local function check(silent)
         if busy or installed or pending then return end
         nextCheck=os.time()+1800
-        offer=nil;status='Проверка обновлений'
+        failed=false;current=false;percent=nil;offer=nil;status='Проверка обновлений'
         fetch('main/update.json?t='..os.time(),65536,false,silent,function(data)
             local m=decodeJson(data)
             assert(hex(m.artifact_commit,40) and hex(m.sha256,64))
             assert(type(m.size_bytes)=='number' and m.size_bytes%1==0 and m.size_bytes>0 and m.size_bytes<=limit)
             local newer=version(m.version)>version(scr.version)
             busy=false
-            if not newer then status='Установлена актуальная версия';return end
-            offer=m;status='Доступна версия '..m.version
+            if not newer then current=true;status='Версия актуальна';return end
+            m.notes=description(m);offer=m;status='Доступна версия '..m.version
             if lastNotice~=m.version then
                 lastNotice=m.version
                 hall.notify('{55CC77}[SH] '..status,4500,nil,true)
@@ -14737,19 +15976,72 @@ hall.updater=(function()
         elseif os.time()>=nextCheck then check(true) end
     end
     local function draw()
-        centered('State Mobile '..scr.version,309,145,bold_font[1])
-        centered(status,309,177,font[3])
-        if not busy and not installed then
-            if pending then
-                if gui.Button(u8'Отложить',{194,215},{230,30}) then pending=nil;status='Доступна версия '..offer.version end
+        local function center(text,y,strong,color)
+            gui.pcText(16,y,u8(text),strong and bold_font[1] or font[3],color,586,.5)
+        end
+        if not offer then
+            if busy then
+                gui.DrawCircleEmp({170,210},6.2,muted,3)
+                local angle=imgui.GetTime()*5
+                local x,y=170+6*math.cos(angle),210+6*math.sin(angle)
+                for i=1,12 do
+                    local t=angle+i*math.pi/24
+                    local nx,ny=170+6*math.cos(t),210+6*math.sin(t)
+                    gui.DrawLine({x,y},{nx,ny},cl.def,2)
+                    x,y=nx,ny
+                end
+                gui.Text(185,201,'Проверка наличия обновления...',bold_font[1])
+                return
+            end
+            center('State Mobile '..scr.version,192,true)
+            center(status,212,false,muted)
+            if not current and not installed then
+                if gui.Button(failed and u8'Повторить проверку' or u8'Проверить обновления',{192,239},{230,27}) then check(false) end
+            end
+            return
+        end
+        new_draw(108,211)
+        imgui.SetCursorPos(imgui.ImVec2(25,117))
+        if image_logo_update then imgui.Image(image_logo_update,imgui.ImVec2(47,47))
+        else gui.FaText(31,123,fa.DOWNLOAD,fa_font[6],cl.def) end
+        gui.Text(80,123,'State Mobile '..offer.version,font[3])
+        gui.Text(80,141,math.ceil(offer.size_bytes/1024)..' кб.',font[3])
+        gui.DrawLine({16,173},{602,173},cl.line)
+        if failed or pending then
+            gui.pcText(180,141,u8(status),font[3],nil,409,1)
+        end
+        local child='##SHRelease'..offer.version
+        imgui.SetCursorPos(imgui.ImVec2(16,174))
+        imgui.BeginChild(child,imgui.ImVec2(586,145),false,imgui.WindowFlags.NoMove+imgui.WindowFlags.NoScrollWithMouse)
+        imgui.Scroller(child,img_step[1][0],img_duration[1][0],imgui.HoveredFlags.AllowWhenBlockedByActiveItem)
+        local y=10
+        for line in (offer.notes..'\n'):gmatch('(.-)\n') do
+            local header=line:match('^##+%s+(.+)') or line:match('^#%s+(.+)') or line:match(u8'^Нововведения в этой версии.*')
+            if line=='' then y=y+10
             else
-                if gui.Button(u8'Проверить обновления',{offer and 74 or 194,215},{230,30}) then check(false) end
-                if offer and gui.Button(u8'Установить',{314,215},{230,30}) then install(false) end
+                imgui.SetCursorPos(imgui.ImVec2(10,y))
+                imgui.PushFont(header and bold_font[1] or font[3])
+                imgui.PushTextWrapPos(562)
+                imgui.TextUnformatted(header or line)
+                imgui.PopTextWrapPos()
+                imgui.PopFont()
+                y=imgui.GetCursorPos().y+1
             end
         end
-        centered('Обновляется только скрипт. Настройки и отыгровки сохраняются.',309,274,font[3])
+        imgui.Dummy(imgui.ImVec2(1,1))
+        imgui.EndChild()
+        if busy then
+            gui.Draw({16,327},{586,27},cl.tab,5,15)
+            if percent and percent>0 then gui.Draw({16,327},{586*percent/100,27},cl.def,5,15) end
+            center(percent and ('Загрузка обновления: '..percent..'%') or status,333,false)
+        elseif pending or failed then
+            if pending then
+                if gui.Button(u8'Отложить',{16,327},{586,27}) then pending=nil;status='Доступна версия '..offer.version end
+            elseif gui.Button(u8'Повторить установку',{16,327},{586,27}) then install(false) end
+        elseif gui.Button(u8'Установить',{16,327},{586,27}) then install(false) end
+        imgui.SetCursorPos(imgui.ImVec2(16,354));imgui.Dummy(imgui.ImVec2(1,4))
     end
-    return {tick=tick,draw=draw,check=check,install=install}
+    return {busy=function()return busy or installed or pending end,tick=tick,draw=draw,check=check,install=install}
 end)()
 
 asyncSefonHttpRequest=function(url,headers,done)
@@ -14804,8 +16096,105 @@ function hall.interviewOrg(value,book)
     elseif not n and v~='неизвестно' and v~='нет данных' and v~='не указано' and v:find('[a-z\224-\255]') then result=0 end
     if result~=nil then sob_info.org=result;sob_info.orgBook=book end
 end
+function hall.sobCloseDialog(id)
+    if not setting.sob.close_doc then return end
+    if setting.sob.hide_doc or not neoNative or not neoNative.has('sampGetCurrentDialogId') then return false end
+    local token,c=hall.sobDialogToken,sob_info
+    lua_thread.create(function()
+        wait(350)
+        if token==hall.sobDialogToken and c==sob_info and run_sob and setting.sob.close_doc and sampIsDialogActive()
+            and neoNative.call('sampGetCurrentDialogId')==id then sampSendDialogResponse(id,0,0,'') end
+    end)
+end
+
+function hall.sobBlacklist(text,explicit)
+    local c=sob_info
+    local details={}
+    for row in text:gmatch('[^\r\n]+') do
+        local item=row:gsub('{%x+}',''):match('Состоит в ЧС%s*:?%s*(.*)')
+        if item then details[#details+1]=item~='' and item or 'Без уточнения' end
+    end
+    if #details>0 or explicit or text:find('Не состоит в ЧС',1,true) then
+        c.blacklist=#details>0 and 0 or 1
+        c.bl_info=details
+    end
+end
+
+function hall.sobDocument(data,employment)
+    local c=sob_info
+    local page=tonumber(data.type)
+    local owner=data.name or data.nick
+    if (owner and owner~=c.nick) or (data.playerId and tonumber(data.playerId)~=c.id) then
+        if not employment then c.passport=nil end
+        return
+    end
+    if employment then hall.interviewOrg(data.member,true);return end
+    local function plain(v)
+        if type(v)~='string' then return '' end
+        local s=v:gsub('{%x+}','')
+        if s:find('[\208\209][\128-\191]') then return u8:decode(s) end
+        return s
+    end
+    local function numeric(v)
+        local n=tonumber(tostring(v):match('^%s*(%d+)'))
+        return n or -1
+    end
+    local function has(v)
+        local t=plain(v)
+        if t:find('Нет',1,true) or t:find('Отсутствует',1,true) then return 1 end
+        if t:find('Есть',1,true) or t:find('Имеется',1,true) then return 2 end
+        return -1
+    end
+    local nextPage
+    if page==1 then
+        if not owner and not data.playerId then c.passport=nil;return end
+        c.passport=runtimeTime()+30
+        c.law,c.exp=numeric(data.zakono),numeric(data.level)
+        local agenda=has(data.agenda)
+        c.ticket=agenda<0 and -1 or 3-agenda
+        nextPage=2
+    elseif not c.passport or runtimeTime()>c.passport then return
+    elseif page==2 then
+        if type(data.info)=='table' then
+            c.car,c.moto,c.gun=0,0,0
+            for _,v in pairs(data.info) do
+                if type(v)=='table' then
+                    local key=({car='car',bike='moto',gun='gun'})[v.license]
+                    local t=plain(v.date_text)
+                    if key then c[key]=t=='' and -1 or ((t:find('Действует',1,true) or t:find('Бессрочная',1,true)) and 1 or 0) end
+                end
+            end
+        end
+        nextPage=4
+    elseif page==4 then
+        local state=plain(data.state)
+        local note=plain(type(data.demorgan)=='table' and data.demorgan.sub_text)
+        c.narko=numeric(data.zavisimost)
+        c.med=-1
+        for label,value in pairs({['Полностью здоров']=1,['Псих. отклонени']=2,['Псих. нездоров']=3,['Не определён']=4,['Нет мед']=5}) do
+            if state:find(label,1,true) then c.med=value end
+        end
+        c.card_validity=nil
+        if c.med==5 then c.card_validity='absent'
+        elseif note:find('Обновите мед',1,true) then c.card_validity='expired'
+        elseif c.med>0 and type(data.demorgan)=='table' and data.demorgan.sub_text~=nil then c.card_validity='valid' end
+        nextPage=8
+    elseif page==8 then c.bilet=has(data.have_army_ticket)
+    else return end
+    c.docPage=page
+    if not setting.sob.close_doc then return end
+    lua_thread.create(function()
+        wait(200)
+        if not run_sob or not hall.sobCurrent(c) or c.docPage~=page or not c.passport or not setting.sob.close_doc then return end
+        local send=smartFormation.sendDocumentEvent or _G.sendCef
+        local ok,res=pcall(send,nextPage and 'documents.changePage|'..nextPage or 'documents.close')
+        if not ok or res==false then hall.notify('[SH] Откройте следующую страницу документа вручную.',3000) end
+        if not nextPage then c.passport=nil end
+    end)
+end
+
 function hall.interviewPacket(id,bs)
-    if id~=220 or not run_sob or not setting.sob.auto_org then return end
+    if id~=220 or not run_sob then return end
     local ok,pos=pcall(raknetBitStreamGetReadOffset,bs)
     if not ok or type(pos)~='number' or type(raknetBitStreamSetReadOffset)~='function' then return end
     local success,msg=pcall(function()
@@ -14823,14 +16212,11 @@ function hall.interviewPacket(id,bs)
     end)
     pcall(raknetBitStreamSetReadOffset,bs,pos)
     if not success or type(msg)~='string' then return end
-    local body=msg:match("window%.executeEvent%('event%.employment%.updateData',%s*`%[(.-)%]`%)")
-    if not body then return end
-    local parsed,data=pcall(decodeJson,body)
-    if not parsed or type(data)~='table' or not sob_info.nick or sob_info.nick=='' then return end
-    if (data.name and data.name~=sob_info.nick) or (data.nick and data.nick~=sob_info.nick)
-        or (data.playerId and tonumber(data.playerId)~=tonumber(sob_info.id)) then return end
-    if neoNative.nickname(sob_info.id)~=sob_info.nick then return end
-    hall.interviewOrg(tonumber(data.member),true)
+    local event,body=msg:match("window%.executeEvent%('event%.([%w%.]+)',%s*`%[(.-)%]`%)")
+    if not body or (event~='employment.updateData' and event~='documents.inititalizeData' and event~='documents.initializeData') then return end
+    local ok,data=pcall(decodeJson,body)
+    if not ok or type(data)~='table' or not hall.sobCurrent(sob_info) then return end
+    hall.sobDocument(data,event=='employment.updateData')
 end
 local function department_tag(tag)
 	tag = department_lower(tag):gsub('%%%-%%', '-'):gsub('[–—]', '-')
@@ -14892,12 +16278,12 @@ local function handleServerMessage(color_mes, mes)
         hall.notify('{FF5345}[SH] {FFFFFF}Вы не полицейский, функция wanted на экране выключена.',3500)
         return false
     elseif mes_col=='ff6347' and setting.mb.func and plain:find('Вы не состоите во фракции',1,true) then
-        setting.mb.func=false;members_wait.members=false;members_wait.rows=nil;formationMembersRequest=false
+        setting.mb.func=false;members_wait.reset()
         queueSettingsSave()
         hall.notify('{FF5345}[SH] {FFFFFF}Вы не состоите в организации, мемберс на экране выключен.',3500)
         return false
     end
-    if mes:find('У игрока уже есть Трудовая книжка!',1,true) and run_sob then wait_book={20,true} end
+    if plain:find('У игрока уже есть Трудовая книжка!',1,true) and sob_info.bookUntil and runtimeTime()<sob_info.bookUntil then wait_book={20,true} end
     if setting.org==5 and mes:find('Вы не можете продавать лицензии на такой срок',1,true) then
         neoLicense.cancel('ранг не позволяет выдать лицензию')
         num_give_lic=-1
@@ -14906,7 +16292,7 @@ local function handleServerMessage(color_mes, mes)
     end
 
 	if setting.show_dialog_auto then
-		if mes:find('%[Новое предложение%]{ffffff} Вам поступило предложение от игрока(.+)%. Используйте команду%: %/offer') then
+		if plain:find('%[Новое предложение%]%s+Вам поступило предложение от игрока.+%. Используйте команду:%s*/offer') then
 			sampSendChat('/offer')
 		end
 	end
@@ -14992,18 +16378,7 @@ local function handleServerMessage(color_mes, mes)
 		end
 	end
 	
-	if actions_set.remove_mes and not actions_set.remove_rp and not mes:find('(.+)%[(.+)%] говорит:(.+)') and mes_col ~= 'ff99ff' and mes_col ~= '4682b4' 
-	and not mes:find('(.+)%- сказал%(а%)(.+)%[(.+)%]') and not mes:find('(.+)%[(.+)%](.+)Неудачно') 
-	and not mes:find('(.+)%[(.+)%](.+)Удачно') then
-		return false
-	elseif actions_set.remove_rp and not mes:find(my.nick..'%[(.+)%] говорит:(.+)') and not mes:find('(.+)%- сказал%(а%) '..my.nick..'%[(.+)%]') 
-	and not mes:find(my.nick..'%[(.+)%](.+)Неудачно') and not mes:find(my.nick..'%[(.+)%](.+)Удачно') then
-		if not mes:find(my.nick..'%[(.+)%]') and mes_col ~= 'ff99ff' then
-			if not mes:find(my.nick..'%[(.+)%]') and mes_col ~= '4682b4' then
-				return false
-			end
-		end
-	end
+    if actions_set.hide(mes,mes_col,my) then return false end
 	
 	if mes:find('%[Диспетчер%] (.+)' .. my.nick .. ' принял вызов пациента(.+)') and mes_col == 'ff5350' and setting.org<=4 and setting.godeath.func then
         id_player_go=nil
@@ -15012,54 +16387,32 @@ local function handleServerMessage(color_mes, mes)
 		sampSendChat('/r Принял'.. sex('', 'а') ..  ' вызов от пострадавшего. Немедленно выдвигаюсь для оказания помощи.')
 	end
 	
-	if mes:find('Администратор ((%w+)_(%w+)):(.+)спавн') or mes:find('Администратор (%w+)_(%w+):(.+)Спавн') then
-		if setting.notice.car and not error_spawn then
-			lua_thread.create(function()
-				error_spawn = true
-				local stop_signal = 0
-				repeat wait(200)
-					hall.tone('car')
-					stop_signal = stop_signal + 1
-				until stop_signal > 17
-				wait(62000)
-				error_spawn = false
-			end)
-		end
-	end
+    if setting.notice.car and plain:find('Администратор %w+_%w+:.*[Сс]павн') then
+        hall.noticeSignal('car')
+    end
 	
-	if mes:find('^%[D%](.+)%[(%d+)%]:') and tab == 'dep' and windows.main[0] then
-		local bool_t = imgui.new.char[110](mes)
-		table.insert(dep_history, ffi.string(bool_t))
-		if ffi.string(bool_t) ~= mes then
-			local icran = ffi.string(bool_t):gsub('%[', '%%['):gsub('%]', '%%]'):gsub('%.', '%%.'):gsub('%-', '%%-'):gsub('%+', '%%+'):gsub('%?', '%%?'):gsub('%$', '%%$'):gsub('%*', '%%*'):gsub('%(', '%%('):gsub('%)', '%%)')
-			local soc_new_char = mes:gsub(icran, '')
-			bool_t = imgui.new.char[110](soc_new_char)
-			table.insert(dep_history, ffi.string(bool_t))
-		end
-	end
+    if tab=='dep' and windows.main[0] then hall.depReceive(plain) end
 	
 	if run_sob and setting.sob.chat then
-		if mes:find(my.nick .. '%[' .. my.id .. '%]') or mes:find(sob_info.nick .. '%[' .. sob_info.id .. '%]') then
-            local own=mes:find(my.nick..'['..my.id..']',1,true)~=nil
+        local own=plain:find(my.nick..'['..my.id..']',1,true)~=nil
+        if own or plain:find(sob_info.nick..'['..sob_info.id..']',1,true) then
             local playerColor
             if setting.sob.use_original_color and setting.color_nick then
                 playerColor=neoNative.call('sampGetPlayerColor',tonumber(own and my.id or sob_info.id))
             end
-            local log_message=u8:decode(neoParity.interviewMessage(u8(mes),mes_col,playerColor))
-			local bool_t = imgui.new.char[120](log_message)
-			table.insert(sob_info.history, ffi.string(bool_t))
-			if ffi.string(bool_t) ~= log_message then
-				local icran = ffi.string(bool_t):gsub('%[', '%%['):gsub('%]', '%%]'):gsub('%.', '%%.'):gsub('%-', '%%-'):gsub('%+', '%%+'):gsub('%?', '%%?'):gsub('%$', '%%$'):gsub('%*', '%%*'):gsub('%(', '%%('):gsub('%)', '%%)')
-				local soc_new_char = log_message:gsub(icran, '')
-				bool_t = imgui.new.char[120](soc_new_char)
-				table.insert(sob_info.history, ffi.string(bool_t))
-			end
+            local history=sob_info.history
+            if #history>=100 then
+                local old=table.remove(history,1)
+                if sob_info.layouts then sob_info.layouts[old]=nil end
+            end
+            history[#history+1]=neoParity.interviewMessage(u8(mes),mes_col,playerColor)
+            sob_info.dirty=true
 		end
 	end
 	
 	if setting.notice.dep and hall.departmentCall(mes:gsub('{%x+}',''),my.id,setting.dep) then
         hall.notify('{FF5345}[SH]{e3a220} Вашу организацию вызывают в рации департамента!',3000,nil,true)
-        hall.tone('department')
+        hall.noticeSignal('department')
     end
 end
 
@@ -15070,6 +16423,7 @@ function hook.onServerMessage(color,mes)
     neoLicense.message(mes)
     neoPolice.message(mes,color)
     local result=handleServerMessage(color,mes)
+    neoChat.clock=runtimeTime()
     local displayed=neoChat.receive(setting,color,mes)
     if displayed==false then return false end
     if result~=nil then return result end
@@ -15110,23 +16464,154 @@ function hall.licensePolicyRows(text)
                 for i=2,#rule do if name:find(rule[i],1,true) then key=rule[1];break end end
                 if key then break end
             end
-            if not key or result[key] or #cells~=4 then return end
+            if not key or result[key] then return nil,'Не удалось однозначно распознать лицензии.' end
+            if #cells<4 then return nil,'В строке лицензии не хватает цен.' end
             local prices={}
-            for month=1,3 do prices[month]=cell(cells[month+1]);if not prices[month] then return end end
+            for month=1,3 do prices[month]=cell(cells[month+1]);if not prices[month] then return nil,'Не удалось прочитать все цены.' end end
             result[key]=prices;count=count+1
         end
     end
     if count==12 then return result end
+    return nil,'Получен неполный список лицензий.'
+end
+-- Never confirm an unrelated offer just because it occupies a familiar row.
+function hall.documentOffer(id,style,title,text)
+    local function clean(s)
+        return (s:gsub('{%x+}',''):gsub('[А-ЯЁ]',function(c)
+            return string.char(c:byte()==168 and 184 or c:byte()+32)
+        end):gsub('^%s+',''):gsub('%s+$',''))
+    end
+    local server=neoNative.serverKey()
+    local pending=hall.documentPending
+    hall.documentPending=nil
+    local active=clean(title)=='активные предложения'
+    if not active and id~=25688 and id~=25689 and id~=27337 then return end
+    local doc,accept,index=nil,nil,0
+    local actionCount=0
+    local function isDoc(s)
+        return s:find('паспорт',1,true) or s:find('лицензии',1,true)
+            or s:find('трудов%S*%s+книж') or s:find('медицинск%S*%s+карт') or s:find('мед%.?%s*карт')
+    end
+    for line in text:gmatch('[^\r\n]+') do
+        local s=clean(line)
+        local action=s:find('принять предложение',1,true)
+        if action then accept=index;actionCount=actionCount+1 end
+        if isDoc(s) and doc==nil then doc=index end
+        index=index+1
+    end
+    local recent=pending and pending.server==server and runtimeTime()<=pending.untilTime
+    local row
+    if id==27337 then
+        if not doc and not (recent and pending.confirmed) then return end
+        row=5
+    elseif accept then
+        if actionCount~=1 or (not doc and (not recent or index>2)) then return end
+        row=accept
+    elseif id==25689 and doc then row=2
+    elseif doc then row=doc
+    else return end
+    if style==5 and id~=27337 and (accept or id~=25689) then row=row-1 end
+    if row<0 then return end
+    local ok=sampSendDialogResponse(id,1,row,-1)
+    if ok==false or ok==0 then return end
+    if id==27337 then neoChat.scheduleDocument()
+    else
+        hall.documentPending={server=server,untilTime=runtimeTime()+8,confirmed=accept~=nil or id==25689}
+
+    end
+    return true
+end
+
+function neoChat.scheduleDocument()
+    local now=runtimeTime()
+    if setting.auto_cmd_doc and not activeRoleplay and not neoChat.documentDialog and
+        (not neoChat.lastDocument or now-neoChat.lastDocument>1.5) then
+        neoChat.fallback=now+.75
+    end
+end
+
+function neoChat.closeDocument(id)
+    local doc=neoChat.documentDialog
+    if not doc or doc.id~=id then return end
+    neoChat.documentDialog=nil
+    if not doc.started or not setting.auto_cmd_doc or activeRoleplay then return end
+    neoChat.pendingReturn=doc
+    lua_thread.create(function()
+        wait(run_sob and 1000 or 100)
+        if neoChat.pendingReturn~=doc then return end
+        neoChat.pendingReturn=nil
+        if setting.auto_cmd_doc and not activeRoleplay and not neoChat.documentDialog then
+            sampSendChat('/me осмотрел'..sex('','а')..' документ, затем закрыл'..sex('','а')..' его и вернул'..sex('','а')..' человеку')
+        end
+    end)
+end
+
+function neoChat.openDocument(id,title,text)
+    if id==25689 or id==27337 then return end
+    local clean=title:gsub('{%x+}','')
+    local current=neoChat.documentDialog
+    if current and current.id==id then
+        if current.title==clean then return end
+        neoChat.closeDocument(id)
+    end
+    if not (clean:find('Паспорт',1,true) or clean:find('Лицензии',1,true) or clean:find('Мед. карта',1,true)
+        or clean:find('Трудовая книжка',1,true) or clean:find('Медицинская карта',1,true)) then return end
+    neoChat.fallback=nil
+    local owner=my and my.nick
+    if owner and owner~='' and (clean:find(owner,1,true) or clean:find(owner:gsub('_',' '),1,true)) then return end
+    hall.documentPending=nil
+    if activeRoleplay or not setting.auto_cmd_doc then return end
+    local now=runtimeTime()
+    if neoChat.lastDocument and now-neoChat.lastDocument<1.5 and neoChat.lastFallback then return end
+    local doc={id=id,title=clean}
+    neoChat.lastDocument,neoChat.lastFallback=now,nil
+    neoChat.documentDialog,neoChat.pendingReturn=doc,nil
+    lua_thread.create(function()
+        wait(0)
+        if setting.auto_cmd_doc and neoChat.documentDialog==doc and not activeRoleplay then
+            doc.started=true
+            sampSendChat('/me взял'..sex('','а')..' документ с рук человека, затем начал'..sex('','а')..' его осматривать')
+        end
+    end)
+end
+
+
+function hook.onUpdateScoresAndPings(data)
+    if type(data)=='table' then
+        hall.scores=data
+        hall.scoreTime=os.time()
+        hall.scoreServer=neoNative.serverKey()
+    end
+end
+
+function hall.spawnResponse(id,style)
+    local request=hall.spawnMenu
+    if not request then return false end
+    hall.spawnMenu=nil
+    if id~=1214 or os.time()>request.untilTime or request.server~=neoNative.serverKey()
+        or request.org~=setting.org or request.owner~=my.id then return false end
+    if not request.close and style~=2 and style~=4 and style~=5 then return false end
+    if sampSendDialogResponse(id,request.close and 0 or 1,request.close and -1 or 3,'')==false then return false end
+    if not request.close then
+        request.close=true;request.untilTime=os.time()+3;hall.spawnMenu=request
+    end
+    return true
 end
 
 function hook.onShowDialog(id, style, title, but_1, but_2, text)
+    hall.sobDialogToken={}
+    if hall.spawnResponse(id,style) then neo.dialogResponse();return false end
     hall.licensePolicyCopy=nil
     neo.dialogResponse()
-    neoChat.documentDialog = nil
+    if neoChat.documentDialog and neoChat.documentDialog.id~=id then neoChat.closeDocument(neoChat.documentDialog.id) end
     neoDiag.dialog(id,style,title,but_1,but_2,text)
     neoPolice.dialog(id,style)
 	if type(text) ~= 'string' or type(title) ~= 'string' then return end
-    if smartFormation.fetching and smartFormation.dialog(id,style,title,text)==false then return false end
+    if smartFormation.fetching then
+        local ok,result=pcall(smartFormation.dialog,id,style,title,text)
+        if not ok then smartFormation.cancelFetch();smartFormation.notify(u8'Ошибка чтения состава.');print(tostring(result))
+        elseif result==false then return false end
+    end
     local wantedResult=neoPolice.wantedDialog(id,text)
     if wantedResult~=nil then return wantedResult end
     neoSigns.dialog(id,style,title,text)
@@ -15134,31 +16619,19 @@ function hook.onShowDialog(id, style, title, but_1, but_2, text)
     if licenseResult~=nil then return licenseResult end
     if setting.org==5 and not setting.first_start and title=='{BFBBBA}{90EE90}Продажа лицензии'
         and (style==4 or style==5) and text:find('\t',1,true) then
-        local prices=hall.licensePolicyRows(text)
+        local prices,problem=hall.licensePolicyRows(text)
         local server=neoNative.serverKey()
-        if prices and server~='' then
+        do
             local clean=text:gsub('\r',''):gsub('\n+$','')
             local lines={}
             for line in (clean..'\n'):gmatch('(.-)\n') do lines[#lines+1]=line end
-            hall.licensePolicyCopy={id=id,row=#lines-(style==5 and 1 or 0),prices=prices,server=server,expires=runtimeTime()+60}
+            hall.licensePolicyCopy={id=id,row=#lines-(style==5 and 1 or 0),prices=prices,problem=problem,server=server,expires=runtimeTime()+60}
             return {id,style,title,but_1,but_2,clean..'\n{FF5345}[SH] {FFFFFF}Скопировать цены лицензий в ценовую политику\t \t \t '}
         end
     end
     if neoNative.get('sampSendDialogResponse') and hall.ads.dialog(id,style,title,text,setting,u8,but_1,but_2) then closeMainWindow();return false end
-    local owner = my and my.nick
-    local ownDocument = owner and owner ~= '' and (title:find(owner,1,true) or title:find(owner:gsub('_',' '),1,true))
-    if setting.auto_cmd_doc and not activeRoleplay and not ownDocument and (title:find('Паспорт',1,true) or title:find('Лицензии',1,true)
-        or title:find('Мед. карта',1,true) or title:find('Трудовая книжка',1,true) or title:find('Медицинская карта',1,true)) then
-        local document = {id=id}
-        neoChat.documentDialog = document
-        lua_thread.create(function()
-            wait(0)
-            if setting.auto_cmd_doc and neoChat.documentDialog == document and not activeRoleplay then
-                document.started = true
-                sampSendChat('/me взял' .. sex('', 'а') .. ' документ с рук человека, затем начал' .. sex('', 'а') .. ' его осматривать')
-            end
-        end)
-    end
+    neoChat.openDocument(id,title,text)
+
 
 	if id == 235 then
 		local plain=text:gsub('{%x+}','')
@@ -15168,157 +16641,41 @@ function hook.onShowDialog(id, style, title, but_1, but_2, text)
             text_org,rank_org='Судья','10'
         end
         if text_org then text_org=text_org:gsub(':[^:]-:', ''):match('^%s*(.-)%s*$') end
-        if text_org and text_org~='' and rank_org and tonumber(rank_org)<=10 then
-			setting.job_title = u8(text_org)
-			setting.rank = tonumber(rank_org)
-			save()
-		end
+        local rank=tonumber(rank_org)
+        if text_org and text_org~='' and rank and rank>=1 and rank<=100 then
+            setting.job_title,setting.rank=u8(text_org),rank
+            if neoPolice and neoPolice.syncCommand then neoPolice.syncCommand() end
+            save()
+        end
 		if close_stats then 
 			close_stats = false
 			return false
 		end
 	end
 	
-	if id == 25688 and setting.show_dialog_auto then
-		local g = 0
-		for line in text:gmatch('[^\r\n]+') do
-			if line:find('медицинскую') or line:find('паспорт') or line:find('лицензии') or line:find('трудовой') then
-				sampSendDialogResponse(25688, 1, g, -1)
-				return false
-			end
-			g = g + 1
-		end
-	end
+    if setting.show_dialog_auto and hall.documentOffer(id,style,title,text) then return false end
 	
-	if id == 25689 then
-		for line in text:gmatch('[^\r\n]+') do
-			if line:find('медицинскую') or line:find('паспорт') or line:find('лицензии') or line:find('трудовой') then
-				if setting.show_dialog_auto then
-					sampSendDialogResponse(25689, 1, 2, -1)
-					timer_send = 8
-					confirm_action_dialog = true
-					sampAddChatMessage('[SM] {FFFFFF}Документ от игрока откроется через 7 секунд.', 0xFF5345)
-					return false
-				end
-			end
-		end
-	end
-	
-	if id == 27337 then
-		for line in text:gmatch('[^\r\n]+') do
-			if line:find('медицинскую') or line:find('паспорт') or line:find('лицензии') or line:find('трудовой') then
-				if setting.show_dialog_auto then
-					sampSendDialogResponse(27337, 1, 5, nil)
-					return false
-				end
-			end
-		end
-	end
-	
-	if id == 2015 and members_wait.members and (setting.mb.func or formationMembersRequest) then
-		local count = 0
-        local rows = members_wait.rows or {}
-        members_wait.rows = rows
-		members_wait.next_page.bool = false
-		if title:find('{FFFFFF}(.+)%(В сети: (%d+)%)') then
-			org.name, org.online = title:match('{FFFFFF}(.+)%(В сети: (%d+)%)')
-			if org.name:find('Больница LS') then
-				num_of_the_selected_org = 1
-			elseif org.name:find('Больница LV') then
-				num_of_the_selected_org = 2
-			elseif org.name:find('Больница SF') then
-				num_of_the_selected_org = 3
-			elseif org.name:find('Больница Jefferson') then
-				num_of_the_selected_org = 4
-			elseif org.name:find('Центр лицензирования') then
-				num_of_the_selected_org = 5
-			elseif org.name:find('Правительство') then
-				num_of_the_selected_org = 6
-			else
-				num_of_the_selected_org = 0
-			end
-		else
-			org.name = title:gsub('{%x%x%x%x%x%x}', ''):gsub('%s*%b()$', '')
-            if org.name == '' then org.name = 'Организация' end
-			org.online = title:match('%(В сети: (%d+)%)')
-		end
-		for line in text:gmatch('[^\r\n]+') do
-    		count = count + 1
-    		if not line:find('Ник') and not line:find('страница') then
-				local color, prefix, nick, id, rank_color, rank_name, rank_id, days, color_nil, warns, afk, quests
-				if line:find('90EE90') then
-					color, nick, id, rank_color, rank_name, rank_id, days, color_nil, warns, afk, quests = string.match(line, '{(%x+)}(.-)%((%d+)%)%s+{(%x+)}(.-)%((%d+)%)%s+%((.-)%)%s+{(%x+)}(%d+)%s%((%d+).+%s+(%d+)')
-				else
-					color, nick, id, rank_name, rank_id, color_nil, warns, afk, quests = string.match(line,'{(%x+)}(.-)%((%d+)%)\t(.-)%((%d+)%)\t{(%x+)}(%d+) %((%d+).+\t(%d+)')
-				end
-                if not nick then
-                    color, nick, id = line:match('^%s*{(%x%x%x%x%x%x)}%s*(.-)%s*%((%d+)%)')
-                    if not nick then nick, id = line:match('^%s*([%w_]+)%s*%((%d+)%)') end
-                end
-                if nick and id then
-                    nick = nick:match('^%s*(.-)%s*$')
-                    if not setting.mb_tags then nick = nick:match('([%w]+_[%w]+)$') or nick end
-                    rows[#rows + 1] = {
-                        nick = nick,
-                        id = id,
-                        rank = {count = tonumber(rank_id)},
-                        afk = tonumber(afk) or 0,
-                        warns = tonumber(warns) or 0,
-                        rank_name = rank_name or '',
-                        uniform = color and color:upper() == 'FFFFFF' or false
-                    }
-                end
-			end
-
-    		if line:match('Следующая страница') then
-    			members_wait.next_page.bool = true
-    			members_wait.next_page.i = count - 2
-    		end
-    	end
-		
-
-    	if members_wait.next_page.bool then
-    		sampSendDialogResponse(id, 1, members_wait.next_page.i, _)
-    		members_wait.next_page.bool = false
-    		members_wait.next_page.i = 0
-    	else
-    		local online = tonumber(org.online) or #rows
-            org.online = online
-            members, members_wait.rows = rows, nil
-            formationMembersRequest=false
-    		sampSendDialogResponse(id, 0, _, _)
-			org.afk = getAfkCount()
-    		members_wait.members = false
-    	end
-		
-		return false
-	elseif members_wait.members and id ~= 2015 then
-		dont_show_me_members = true
-		members_wait.members = false
-        members_wait.rows = nil
-		members_wait.next_page.bool = false
-    	members_wait.next_page.i = 0
-    	local online = tonumber(org.online) or #members
-			while #members > online do 
-			table.remove(members, 1) 
-		end 
-	elseif dont_show_me_members and id == 2015 then
-		dont_show_me_members = false
-		lua_thread.create(function()
-			wait(0)
-			sampSendDialogResponse(id, 0, nil, nil)
-		end)
-		
-		return false
-	end
+    if id==2015 and members_wait.members then
+        local ok,result=pcall(members_wait.accept,id,title,text)
+        if not ok then
+            members_wait.abort()
+            print('[StateHelper] /members: '..tostring(result))
+        elseif result==false then return false end
+    end
 	
 	if id == 25637 and run_sob then
 		sampSendDialogResponse(25637, 1, 0, -1)
 		return false
 	end
 	
+    if id==25229 and run_sob and hall.sobCurrent(sob_info) then
+        local owner=title:gsub('{%x+}',''):match('([%w]+_[%w_]+)')
+        if owner and owner~=sob_info.nick then return end
+        hall.sobBlacklist(text,text:find('%S')~=nil)
+        return hall.sobCloseDialog(id)
+    end
     local employment=title:find('Трудовая книжка',1,true)
-    if (id==1234 or employment) and run_sob then
+    if (id==1234 or employment or title:find('Военный билет',1,true)) and run_sob and hall.sobCurrent(sob_info) then
         -- Native document replies may be partial, malformed or for another player.
         -- Unknown fields use -1, never zero or a successful verdict.
         local nick = type(sob_info.nick)=='string' and sob_info.nick or ''
@@ -15334,8 +16691,8 @@ function hook.onShowDialog(id, style, title, but_1, but_2, text)
         local function yesNo(label)
             local value = line(label)
             if value then
-                if value:find('Нет',1,true) then return false end
-                if value:find('Есть',1,true) then return true end
+                if value:find('Нет',1,true) or value:find('Отсутствует',1,true) then return false end
+                if value:find('Есть',1,true) or value:find('Имеется',1,true) then return true end
             end
             return nil
         end
@@ -15362,7 +16719,11 @@ function hook.onShowDialog(id, style, title, but_1, but_2, text)
             end
             return
         end
-        if employment then
+        if title:find('Военный билет',1,true) and (samePlayer(title) or samePlayer(text)) then
+            local army=yesNo('Военный билет:')
+            sob_info.bilet=army==nil and -1 or (army and 2 or 1)
+            matched=true
+        elseif employment then
             local owner=title:gsub('{%x+}',''):match('([%w]+_[%w_]+)')
             if (owner and owner~=nick) or not (samePlayer(title) or samePlayer(text)) then return end
             matched=true
@@ -15382,6 +16743,7 @@ function hook.onShowDialog(id, style, title, but_1, but_2, text)
                 sob_info.med=5
             end
             sob_info.narko=number('Зависимость от укропа:')
+            if sob_info.narko<0 then sob_info.narko=number('Наркозависимость:') end
             -- A healthy patient is not proof of an unexpired card. Missing Android document fields stay unknown.
             local plain=text:gsub('{%x%x%x%x%x%x}', '')
             local status=line('Статус медкарты:') or line('Статус мед. карты:')
@@ -15412,54 +16774,15 @@ function hook.onShowDialog(id, style, title, but_1, but_2, text)
             sob_info.exp=number('Лет в штате:')
             sob_info.law=number('Законопослушность:')
             local ticket,army=yesNo('Повестка:'),yesNo('Военный билет:')
-            local complete=sob_info.exp>=0 and sob_info.law>=0 and ticket~=nil and army~=nil
             sob_info.ticket=ticket==nil and -1 or (ticket and 1 or 2)
-            sob_info.bilet=army==nil and -1 or (army and 2 or 1)
-            sob_info.blacklist=text:find('Состоит в ЧС',1,true) and 0 or (complete and 1 or -1)
-            sob_info.bl_info={}
-            if sob_info.blacklist==0 then
-                for row in text:gmatch('[^\n]+') do
-                    local value=row:match('{FFFFFF}Состоит в ЧС{FF6200}(.+)')
-                    if value then table.insert(sob_info.bl_info,value) end
-                end
-            end
+            if army~=nil then sob_info.bilet=army and 2 or 1 end
+            hall.sobBlacklist(text,false)
             hall.interviewOrg(line('Организация:'),false)
         end
-        if matched and setting.sob.close_doc and setting.sob.hide_doc ~= false then
-            return false
-
-        end
+        if matched then return hall.sobCloseDialog(id) end
     end
 
-	if id == 26035 and nickname_dialog and time_dialog_nickname < 4 then
-		nickname_dialog = false
-		nickname_dialog2 = true
-		time_dialog_nickname = 20
-		sampSendDialogResponse(26035, 1, 8, -1)
-		
-		return false
-	end
-	if id == 26035 and nickname_dialog4 then
-		nickname_dialog4 = false
-		return false
-	end
-	if id == 26036 and nickname_dialog3 then
-		nickname_dialog3 = false
-		nickname_dialog4 = true
-		if text:find('Отображение никнеймов	{CCCCCC}{B83434}%[ выключено %]') then
-			sampAddChatMessage('[SM]{FFFFFF} Вы отключили показ никнеймов.', 0xFF5345)
-		elseif text:find('Отображение никнеймов	{CCCCCC}{9ACD32}%[ включено %]') then
-			sampAddChatMessage('[SM]{FFFFFF} Вы включили показ никнеймов.', 0xFF5345)
-		end
-		return false
-	end
-	if id == 26036 and nickname_dialog2 then
-		nickname_dialog2 = false
-		nickname_dialog3 = true
-		sampSendDialogResponse(26036, 1, 5, -1)
-		sampSendDialogResponse(26036, 0, 2, -1)
-		return false
-	end
+    if actions_set.dialog(id,style,text)==false then return false end
 
 	if num_give_gov > -1 and id==3501 then
         local selected=num_give_gov
@@ -15559,14 +16882,21 @@ function hook.onSendDialogResponse(id, button_id, list_id, input)
     hall.licensePolicyCopy=nil
     if copy and id==copy.id and button_id==1 and list_id==copy.row then
         -- The extra row exists only on this device; never forward it to the game server.
-        if setting.org==5 and not setting.first_start and copy.server==neoNative.serverKey() and runtimeTime()<=copy.expires then
+        if setting.org~=5 or setting.first_start or not copy.server or copy.server=='' or copy.server~=neoNative.serverKey() or runtimeTime()>copy.expires then
+            sampAddChatMessage('[SH]{FFFFFF} Откройте актуальный диалог продажи лицензии.',0xFF5345)
+        elseif not copy.prices then
+            sampAddChatMessage('[SH]{FFFFFF} '..copy.problem..' Старые цены сохранены.',0xFF5345)
+        else
             local previous=neo.copy(setting.price[2])
             for key,value in pairs(copy.prices) do
                 if key=='crypto' or key=='stocks' then setting.price[2][key]=value[1]
                 else setting.price[2][key]=value end
             end
             if save() then sampAddChatMessage('[SH]{FFFFFF} Цены всех 12 лицензий обновлены.',0x23E64A)
-            else setting.price[2]=previous end
+            else
+                setting.price[2]=previous
+                sampAddChatMessage('[SH]{FFFFFF} Ошибка записи. Старые цены сохранены.',0xFF5345)
+            end
         end
         return false
     end
@@ -15576,30 +16906,19 @@ function hook.onSendDialogResponse(id, button_id, list_id, input)
     if not nativeDiagOutput then neoDiag.response(id,button_id,list_id) end
     neoSigns.response(id,button_id,list_id)
     neoLicense.response(id)
-    local document = neoChat.documentDialog
-    if document and document.id == id then
-        neoChat.documentDialog = nil
-        if document.started and setting.auto_cmd_doc and not activeRoleplay then
-            lua_thread.create(function()
-                wait(run_sob and 1000 or 100)
-                if setting.auto_cmd_doc and not activeRoleplay then
-                    if not neoChat.documentDialog then
-                        sampSendChat('/me осмотрел' .. sex('', 'а') .. ' документ, затем закрыл' .. sex('', 'а') .. ' его и вернул' .. sex('', 'а') .. ' человеку')
-                    end
-                end
-            end)
-        end
-    end
+    neoChat.closeDocument(id)
 	if id == dialog_fire.id and button_id == 1 and setting.godeath.func then
 		reply_from_choice_fires_dialog(list_id)
 	end
 end
 
 function hook.onSendChat(message)
+    if hall.broadcast and hall.broadcast.emitting==message then return end
     return neoChat.outgoing(setting,message,false)
 end
 
 function hook.onSendCommand(commandText)
+    if hall.broadcast and hall.broadcast.emitting==commandText then return end
     if not nativeDiagOutput then neoDiag.sentCommand(commandText) end
     neoLicense.command(commandText)
     neoPolice.outgoing(commandText)
@@ -15625,11 +16944,7 @@ function hook.onSendCommand(commandText)
     end
     if neoChat.sending then return end
     local outgoing = commandText
-    local depRest = commandText:match('^/d (.*)$')
-    if depRest and dep_text ~= '' and (setting.my_tag_dep~='' or setting.alien_tag_dep~='') then
-        local tag = u8:decode(dep_text):sub(4)
-        if depRest:sub(1,#tag) ~= tag then outgoing = '/d ' .. tag .. depRest end
-    end
+
 	if setting.auto_edit then
 		if commandText:find('^/do (.+)') or commandText:find('^/me (.+)') or commandText:find('^/todo (.+)') then
 			local result_cmd = commandText:gsub('^([\\/])(.*)', function(first_slash, rest)
@@ -15638,7 +16953,7 @@ function hook.onSendCommand(commandText)
 			outgoing = check_and_correct(result_cmd)
 		end
 	end
-    local result = neoChat.outgoing(setting,outgoing,true)
+    local result = neoChat.outgoing(setting,outgoing,true,hall.depPrefix)
     if result~=nil then return result end
     if outgoing ~= commandText then return {outgoing} end
 end
@@ -15875,14 +17190,7 @@ function time()
 			wait_mb = wait_mb - 1
 		end
 		
-		if timer_send > 0 then
-			timer_send = timer_send - 1
-		elseif confirm_action_dialog then
-			if setting.show_dialog_auto then
-				sampSendDialogResponse(27337, 1, 5, nil)
-			end
-			confirm_action_dialog = false
-		end
+
 		
 		if anti_spam_gun[3] > 0 then
 			anti_spam_gun[3] = anti_spam_gun[3] - 1
@@ -15891,9 +17199,16 @@ function time()
 		
 		
 		
-		if close_stats and not isGamePaused() and not isPauseMenuActive() then
-			sampSendChat('/stats')
-		end
+        if close_stats and not isGamePaused() and not isPauseMenuActive() and not sampIsDialogActive()
+            and not members_wait.members and not smartFormation.fetching and not neo.roleplayBusy()
+            and isSampAvailable() and runtimeTime()>=(neo.nextStats or 0) then
+            neo.statsAttempts=(neo.statsAttempts or 0)+1
+            if neo.statsAttempts>3 then close_stats=false
+            else
+                neo.nextStats=runtimeTime()+8
+                sampSendChat('/stats')
+            end
+        end
 		
         neoDiag.tick()
         local paused = neoAutomation.afkTick()
@@ -15919,20 +17234,19 @@ function time()
         end
 
 
-        local track=not neoHud.manualStop and neoNative.flag('isSampAvailable') and (not neoNative.has('sampIsLocalPlayerSpawned') or neoNative.flag('sampIsLocalPlayerSpawned'))
+        local track=not actions_set.offline and not actions_set.leaving and not neoHud.manualStop and neoNative.flag('isSampAvailable') and (not neoNative.has('sampIsLocalPlayerSpawned') or neoNative.flag('sampIsLocalPlayerSpawned'))
         if neoHud.record(stateDate('%d.%m.%y'),stat_ses,paused,track)then queueSettingsSave()end
-        if track then neoHud.tick()end
-		if time_dialog_nickname < 6 then
-			time_dialog_nickname = time_dialog_nickname + 1
-		elseif time_dialog_nickname >= 6 and time_dialog_nickname <= 10 then
-			nickname_dialog = false
-		end
+        if track then neoHud.tick(paused or scene_active or gameFlag(isPauseMenuActive) or gameFlag(isGamePaused)) end
+
 	end
 end
 
 function close_connect()
+    if actions_set.leaving or actions_set.offline then return false end
+    actions_set.leaving=runtimeTime()+5
     if neoNative.disconnect() then return true end
-    sampAddChatMessage('[SM] Disconnect from the Android client menu.', 0xFF5345)
+    actions_set.leaving=nil
+    hall.notify('Отключитесь от сервера через меню игры.',4000,'warning')
     return false
 end
 
@@ -15948,13 +17262,8 @@ end
 
 
 
-local checkpoint
-function hook.onSetCheckpoint(position) checkpoint = position;neoSigns.marker(position,"checkpoint") end
-function hook.onDisableCheckpoint() neoSigns.clear("checkpoint");checkpoint = nil end
-function getTargetServerCoordinates()
-    if checkpoint then return true, checkpoint.x, checkpoint.y, checkpoint.z end
-    return false, 0, 0, 0
-end
+function hook.onSetCheckpoint(position) actions_set.marker('checkpoint',position);neoSigns.marker(position,'checkpoint') end
+function hook.onDisableCheckpoint() neoSigns.clear('checkpoint');actions_set.checkpoint=nil end
 
 function measurement_coordinates(text_area, bool_int_or_around, location_city)
 	local areas_and_coordinates = {
@@ -16201,7 +17510,7 @@ end
 function apply_settings(name_file, description_file, defaults)
     local path = dir .. '/StateMobile/' .. name_file
     local loaded, err = neo.readJson(path, decodeJson)
-    if name_file=='Roleplays.json' and (not loaded or type(loaded[1])~='table' or type(loaded[2])~='table') then
+    if name_file=='Roleplays.json' and err~='missing' and (not loaded or type(loaded[1])~='table' or type(loaded[2])~='table') then
         neo.profileCommandsIncomplete=true
     end
     if loaded == nil then
@@ -16212,6 +17521,7 @@ function apply_settings(name_file, description_file, defaults)
         end
         return defaults
     end
+    if name_file=='Settings.json' then hall.pricesMigrated=hall.preparePrices(loaded) end
     local function merge(target, source, prices)
         if target==source then return end
         for key,value in pairs(source) do
@@ -16323,6 +17633,15 @@ end
 
 function onScriptTerminate(script, game_quit)
     if script ~= thisScript() then return end
+    if scene_active then hall.stopScene(false) end
+    mus.invalidate();mus.freeCover()
+    if mus.opening then
+        local th=mus.opening.thread
+        if th:status()=='completed' then
+            local handle=tonumber(th:get(0))
+            if handle and handle~=0 then pcall(bass.BASS_StreamFree,handle) end
+        end
+    end
     hall.browser.close()
     hall.broadcast.cleanup()
     hall.toast.clear()
@@ -16343,7 +17662,7 @@ function onScriptTerminate(script, game_quit)
     musicSearchRevision=musicSearchRevision+1
     if settingsDirtyAt then save() end
     if game_quit then return end
-    if camhack_active or scene_active then
+    if camhack_active then
         if displayRadar then pcall(displayRadar, true) end
         if displayHud then pcall(displayHud, true) end
         if lockPlayerControl then pcall(lockPlayerControl, false) end
@@ -16352,24 +17671,33 @@ function onScriptTerminate(script, game_quit)
     end
 end
 
-local chatFrame = rawImgui.OnFrame(function() return true end,function()
-    local now=rawImgui.GetTime()
-    if neoChat.floodUntil and now<neoChat.floodUntil then
-        local display=rawImgui.GetIO().DisplaySize
-        local text=u8'Не флуди! Подожди перед следующим сообщением.'
-        local width=rawImgui.CalcTextSize(text).x
-        rawImgui.GetForegroundDrawList():AddText(rawImgui.ImVec2(math.max(8,(display.x-width)/2),display.y-82),
-            rawImgui.GetColorU32Vec4(rawImgui.ImVec4(1,.45,.30,1)),text)
-    end
+local chatFrame = rawImgui.OnFrame(function() return not scene_active end,function()
+    if not setting.replace_not_flood then neoChat.flood=nil;return end
+    if not neoChat.flood then return end
+    local now=runtimeTime()
+    if now>=neoChat.flood.untilTime then neoChat.flood=nil;return end
+    local alpha=neoChat.opacity(now)
+    if alpha<=0 or isGamePaused() or neoNative.flag('sampIsChatInputActive') then return end
+    local display=rawImgui.GetIO().DisplaySize
+    local count=neoChat.flood.count
+    local text=u8('Не флуди!'..(count>1 and ' X'..count or ''))
+    local width=rawImgui.CalcTextSize(text).x
+    rawImgui.GetForegroundDrawList():AddText(rawImgui.ImVec2(math.max(8,(display.x-width)/2),display.y-82),
+        rawImgui.GetColorU32Vec4(rawImgui.ImVec4(1,.25,.25,alpha)),text)
 end)
 chatFrame.HideCursor=true
-
+function hall.timerMenuCrowded()
+    if not windows.main[0] or tab~='reminder' or neoTimers.showLegacy() then return false end
+    local bottom=hall.timerMenuBottom
+    return bottom and bottom+20+(smartFormation.run and 110 or 60)*imgui.getScale()>rawImgui.GetIO().DisplaySize.y
+end
 local formationFrame=imgui.OnFrame(function()
-    return uiReady and (smartFormation.run~=nil or smartFormation.moving or
+    return uiReady and not scene_active and (smartFormation.run~=nil or smartFormation.moving or
         (windows.main[0] and tab=='settings' and tab_settings==26 and smartFormation.cfg(setting).func))
 end,function()
     local run=smartFormation.run
-    if not smartFormation.moving and gameFlag(isPauseMenuActive) then return end
+    if not smartFormation.moving and (gameFlag(isPauseMenuActive) or mobileKeyboardVisible() or gameFlag(sampIsDialogActive)) then return end
+    if not smartFormation.moving and hall.timerMenuCrowded() and not (setting.mobile_window_positions or {})['##smartFormationMini'] then return end
     local display=rawImgui.GetIO().DisplaySize
     local text='05:00'
     local color=cl.text
@@ -16399,10 +17727,14 @@ end,function()
     local waiting=run and run.phase=='wait'
     local controls=movement or (run and run.phase~='done')
     local w=math.max(cardW,controls and (movement or waiting) and 245 or 122)
-    local h=controls and 94 or 56
+    local h=controls and 100 or 56
     -- Match bottom-centered PC HUD when no manual position exists. Keep enough room for touch controls.
     local requested=imgui.getScale and imgui.getScale() or 1
-    imgui.SetNextWindowPos(imgui.ImVec2(display.x/2,display.y-16-h*requested/2),imgui.Cond.Always,imgui.ImVec2(.5,.5))
+    local x0,y0=display.x/2,display.y-16-h*requested/2
+    if neoTimers.formationPosition and not smartFormation.moving and not (setting.mobile_window_positions or {})['##smartFormationMini'] then
+        x0,y0=neoTimers.formationPosition(hall.context(),w*requested,h*requested)
+    end
+    imgui.SetNextWindowPos(imgui.ImVec2(x0,y0),imgui.Cond.Always,imgui.ImVec2(.5,.5))
     imgui.SetNextWindowSize(imgui.ImVec2(w,h))
     rawImgui.SetNextWindowBgAlpha(0)
     imgui.Begin('##smartFormationMini',nil,imgui.WindowFlags.NoTitleBar+imgui.WindowFlags.NoResize+
@@ -16438,7 +17770,7 @@ end,function()
         imgui.PushStyleColor(imgui.Col.Button,bg)
         imgui.PushStyleColor(imgui.Col.ButtonHovered,bg)
         imgui.PushStyleColor(imgui.Col.Text,positive and rawImgui.ImVec4(1,1,1,1) or cl.text)
-        local hit=imgui.Button(u8(label),imgui.ImVec2(bw,28))
+        local hit=imgui.Button(u8(label),imgui.ImVec2(bw,34))
         imgui.PopStyleColor(3)
         return hit
     end
@@ -16456,7 +17788,9 @@ end,function()
         end
     elseif controls then
         if waiting then
-            if button('Продолжить##formationContinue',6,(w-18)/2) then smartFormation.confirm() end
+            if button('Продолжить##formationContinue',6,(w-18)/2) and not smartFormation.confirm() then
+                smartFormation.notify(u8'Дождитесь завершения операций и закройте поля ввода.')
+            end
             if button('Остановить##formationMiniStop',w/2+3,(w-18)/2) then smartFormation.stop() end
         elseif button('Остановить##formationMiniStop',6,w-12) then smartFormation.stop() end
     end
@@ -16464,17 +17798,50 @@ end,function()
 end)
 formationFrame.HideCursor=true
 
+function hall.jackFrame(display)
+    local ped=PLAYER_PED or playerPed
+    if not setting.auto_jack or not gameFlag(function()return isCharInAnyCar(ped)end) then
+        hall.jackCar=nil;return
+    end
+    local car=gameCallFast(getCarCharIsUsing,ped) or gameCallFast(storeCarCharIsInNoSave,ped)
+    if not car or car==0 or not gameFlag(function()return isCarUpsidedown(car)end) then
+        hall.jackCar=nil;return
+    end
+    if windows.main[0] or windows.fast[0] or scene_active or gameFlag(isPauseMenuActive)
+        or gameFlag(isGamePaused) or gameFlag(sampIsChatInputActive) or gameFlag(sampIsDialogActive)
+        or mobileKeyboardVisible() then return end
+    if hall.jackCar~=car then
+        hall.jackCar=car
+        hall.notify('[SH] Машина перевернулась. Нажмите «Домкрат», чтобы отправить /domkrat.',4000,'info')
+    end
+    local now=runtimeTime()
+    local remaining=math.ceil((hall.jackUntil or 0)-now)
+    local scale=imgui.getEffectiveScale()
+    imgui.SetNextWindowPos(imgui.ImVec2(math.max(0,display.x/scale-210),math.max(0,display.y/scale-155)),imgui.Cond.Always)
+    imgui.SetNextWindowSize(imgui.ImVec2(190,55))
+    imgui.Begin('##mobileJack',nil,imgui.WindowFlags.NoTitleBar+imgui.WindowFlags.NoResize)
+    local label=remaining>0 and ('Домкрат ('..remaining..' с)') or 'Домкрат /domkrat'
+    if imgui.Button(u8(label)..'###jackAction',imgui.ImVec2(170,32)) and remaining<=0 then
+        hall.jackUntil=now+3
+        sampSendChat('/domkrat')
+        if setting.cef_notif==false then hall.notify('[SH] Команда /domkrat отправлена.',2500,'info') end
+    end
+    imgui.End()
+end
 local otherFrame=rawImgui.OnFrame(function()
-    return uiReady and gameFlag(isSampAvailable) and (windows.main[0] or not gameFlag(isPauseMenuActive))
+    return uiReady and not scene_active and gameFlag(isSampAvailable) and (windows.main[0] or not gameFlag(isPauseMenuActive))
 end,function()
     local display=rawImgui.GetIO().DisplaySize
     local canDrag=windows.main[0] and not neoTimers.moving and not hall.marker.moving
     local dl=windows.main[0] and rawImgui.GetForegroundDrawList() or rawImgui.GetBackgroundDrawList()
     if not scene_active and (windows.main[0] or not gameFlag(isGamePaused)) and not neoTimers.moving and not hall.marker.moving then
-        neoTimers.hud(hall.context())
+        local ctx=hall.context()
+        ctx.hideAuto=hall.timerMenuCrowded()
+        neoTimers.hud(ctx)
     end
     if setting.time_hud then
-        local text=stateDate('%d.%m.%Y - %H:%M:%S')
+        local date=stateDate('*t')
+        local text=u8(('%02d %s - %02d:%02d:%02d'):format(date.day,month[date.month],date.hour,date.min,date.sec))
         local sz=rawImgui.CalcTextSize(text)
         local pos=type(setting.mobile_hud_positions)=='table' and setting.mobile_hud_positions.clock or {}
         local x,y=tonumber(pos.x) or 18,tonumber(pos.y) or display.y-30
@@ -16491,14 +17858,14 @@ end,function()
         local y=display.y-54
         for _,item in ipairs({
             {key='server',enabled=setting.display_map_distance.server,fn=getTargetServerCoordinates,label='Серверная метка'},
-            {key='user',enabled=setting.display_map_distance.user,fn=getTargetBlipCoordinates,label='Метка на карте'}
+            {key='user',enabled=setting.display_map_distance.user,fn=actions_set.personal,label='Метка на карте'}
         }) do
             if item.key~=hall.marker.moving and item.enabled and type(item.fn)=='function' and type(px)=='number' then
-                local ok,found,x,yPos,z=pcall(item.fn)
+                local ok,found,x,yPos,z,last=pcall(item.fn)
                 if ok and (found==true or found==1) and type(x)=='number' and type(yPos)=='number' and type(z)=='number' then
                     local distance=math.sqrt((x-px)^2+(yPos-py)^2+(z-pz)^2)
                     local mx,my=hall.marker.position(hall.context(),item.key,display,18,y)
-                    local text=u8(item.label..': '..math.floor(distance)..' м')
+                    local text=u8((last and 'Последняя метка' or item.label)..': '..math.floor(distance)..' м')
                     local sz=rawImgui.CalcTextSize(text)
                     mx,my=imgui.dragRect('marker_hud_'..item.key,mx,my,sz.x,sz.y,canDrag,function(nx,ny,d)
                         local cfg=setting.display_map_distance
@@ -16511,18 +17878,37 @@ end,function()
             end
         end
     end
-    if setting.auto_jack and type(isCharInAnyCar)=='function' and gameFlag(function() return isCharInAnyCar(PLAYER_PED) end) then
-        local car=gameCallFast(getCarCharIsUsing,PLAYER_PED)
-        if car and gameFlag(function() return isCarUpsidedown(car) end) then
-            imgui.SetNextWindowPos(imgui.ImVec2(display.x-210,display.y-155),imgui.Cond.Always)
-            imgui.SetNextWindowSize(imgui.ImVec2(190,55))
-            imgui.Begin('##mobileJack',nil,imgui.WindowFlags.NoTitleBar+imgui.WindowFlags.NoResize)
-            if imgui.Button(u8'Домкрат /domkrat',imgui.ImVec2(170,32)) then sampSendChat('/domkrat') end
-            imgui.End()
-        end
-    end
+    hall.jackFrame(display)
 end)
 otherFrame.HideCursor=true
+function hall.startScene(mode)
+    if scene_active then return end
+    scene_active=true
+    closeMainWindow()
+    local ok,problem=pcall(hall.scenes.start,mode,neoNative)
+    if not ok then print('[StateHelper Scene] '..tostring(problem));hall.stopScene(true) end
+end
+function hall.stopScene(reopen)
+    if not scene_active then return end
+    scene_active=false
+    hall.scenes.stop()
+    if reopen and not windows.main[0] then open_main() end
+end
+hall.sceneFrame=rawImgui.OnFrame(function()
+    return uiReady and (scene_active or (windows.main[0] and tab=='rp_zona' and hall.scenes.live()))
+end,function()
+    if scene_active and (windows.main[0] or gameFlag(isPauseMenuActive) or gameFlag(sampIsDialogActive)) then
+        hall.stopScene(false);return
+    end
+    local ok,done=pcall(hall.scenes.overlay,hall.context())
+    if not ok then
+        print('[StateHelper Scene] '..tostring(done))
+        hall.scenes.disablePreview()
+    end
+    if not ok or done then hall.stopScene(true) end
+end)
+hall.sceneFrame.HideCursor=false
+
 hall.moveFrame=rawImgui.OnFrame(function()return uiReady and (hall.marker.moving~=nil or neoTimers.moving~=nil) end,function()
     if neoTimers.moving then
         neoTimers.overlay(hall.context(),function()
@@ -16588,26 +17974,28 @@ do
         end,
         isRegistered=neoNative.get('sampIsChatCommandDefined'),
         register=neoNative.get('sampRegisterChatCommand'),unregister=neoNative.get('sampUnregisterChatCommand'),
-        launch=function(argument,name) cmd_start(argument,name) end,
+        launch=function(argument,name,target) cmd_start(argument,name,nil,target) end,
         create=neoNative.get('lua_thread.create'),wait=neoNative.get('wait'),
         now=neoNative.has('getGameTimer') and neoNative.seconds or nil
     })
-    function hook.onPlayerQuit(id) neoAutomation.playerQuit(id); neoAfind.playerQuit(id) end
+    function hook.onPlayerQuit(id) if hall.scores then hall.scores[id]=nil end;neoAutomation.playerQuit(id); neoAfind.playerQuit(id) end
     local function resetSession()
         id_player_go,text_godeath,fire_active,num_give_gov=nil,nil,false,-1
         activeRoleplay=nil
         clearRoleplayDialog()
         neoLicense.cancel()
+        close_stats=true;neo.nextStats=nil;neo.statsAttempts=0
         neo.clearRoleplayQueue()
         neo.dialogResponse()
-        neoChat.queue={};neoChat.documentDialog=nil
+        neoChat.reset();hall.documentPending=nil;hall.jackCar=nil;hall.jackUntil=nil;send_chat_rp=false
+        if scene_active then hall.stopScene(false) end
         hall.marker.moving=nil;neoTimers.moving=nil
         hall.ads.response();hall.browser.close()
         neoWorld.reset();neoAutomation.reset();neoAfind.halt();neoPolice.cleanup()
     end
-    function hook.onInitGame() resetSession() end
-    function hook.onConnectionLost() resetSession() end
-    function hook.onConnectionClosed() resetSession() end
+    function hook.onInitGame() actions_set.session(false);resetSession() end
+    function hook.onConnectionLost() actions_set.session(true);resetSession() end
+    function hook.onConnectionClosed() actions_set.session(true);resetSession() end
 
     local function overlayReady()
         return uiReady and connected() and not gameFlag(isGamePaused) and not gameFlag(isPauseMenuActive)
@@ -16631,12 +18019,21 @@ runtimeTick=function()
     hall.broadcast.tick()
     neoLicense.tick()
     neoAutomation.tick()
+    actions_set.tick()
     neoSigns.tick()
     neoPolice.tick(runtimeTime())
     local now=runtimeTime()
     neoChat.pump(now)
     local server=formationServer()
     neoWorld.tick(server,neoNative.connected())
+    members_wait.session()
+    if members_wait.manual then
+        members_wait.manual=nil
+        if not members_wait.request(true) then hall.notify('Мемберс занят. Повторите позже.',2000,nil,true) end
+    end
+    if smartFormation.selected and not (windows.main[0] and tab=='settings' and tab_settings==26) and not edit_cmd then
+        smartFormation.leave(setting,queueSettingsSave)
+    end
     local wasWaiting=smartFormation.run and smartFormation.run.phase=='wait'
     if smartFormation.pump then smartFormation.pump(setting,now,server,neoNative) end
     smartFormation.tick(setting,now,server,server~='' and smartFormation.online)
@@ -16652,7 +18049,7 @@ end)
 win.adsEditor.HideCursor=false
 
 local policeFrame=imgui.OnFrame(function()
-    if neoPolice.visible then return true end
+    if not scene_active and neoPolice.visible then return true end
     if hall.winter.resetExtra then
         hall.winter.resetExtra('PoliceSmartSu')
         hall.winter.resetExtra('PoliceSmartTicket')
@@ -16665,7 +18062,7 @@ end,function()
         width=rawImgui.GetIO().DisplaySize.x,height=rawImgui.GetIO().DisplaySize.y})
 end)
 local policeNoticeFrame=imgui.OnFrame(function()
-    if neoPolice.notice~=nil then return true end
+    if not scene_active and neoPolice.notice~=nil then return true end
     neoPolice.clearControlsBounds('notice')
     return false
 end,function()
@@ -16681,12 +18078,12 @@ end,function()
 end)
 policeNoticeFrame.HideCursor=true
 
-function hook.onSetRaceCheckpoint(kind,position,nextPosition,size) neoSigns.marker(position,'race') end
-function hook.onDisableRaceCheckpoint() neoSigns.clear('race') end
-function hook.onSetMapIcon(id,position,kind,color,style) neoSigns.marker(position,'icon',id) end
-function hook.onRemoveMapIcon(id) neoSigns.clear('icon',id) end
+function hook.onSetRaceCheckpoint(kind,position,nextPosition,size) actions_set.marker("race",position);neoSigns.marker(position,'race') end
+function hook.onDisableRaceCheckpoint() actions_set.race=nil;neoSigns.clear('race') end
+function hook.onSetMapIcon(id,position,kind,color,style) actions_set.marker("icon",position,id,kind);neoSigns.marker(position,'icon',id) end
+function hook.onRemoveMapIcon(id) actions_set.icons[id]=nil;neoSigns.clear('icon',id) end
 
-local wantedFrame=imgui.OnFrame(function()return neoPolice.wantedVisible==true end,function()
+local wantedFrame=imgui.OnFrame(function()return not scene_active and neoPolice.wantedVisible==true end,function()
     neoPolice.drawWanted({imgui=imgui,gui=gui,font=font,width=rawImgui.GetIO().DisplaySize.x,height=rawImgui.GetIO().DisplaySize.y})
 end)
 
@@ -16706,7 +18103,7 @@ neoParity=neoParityModule.bind({
 })
 
 local policeControlsFrame=imgui.OnFrame(function()
-    if uiReady and gameFlag(isSampAvailable) and not gameFlag(isPauseMenuActive)
+    if uiReady and not scene_active and gameFlag(isSampAvailable) and not gameFlag(isPauseMenuActive)
         and neoNative.dialogKnownClear() and not mobileKeyboardVisible()
         and not windows.main[0] and (neoPolice.radioCase~=nil or neoPolice.canSiren()) then return true end
     neoPolice.clearControlsBounds('controls')
@@ -16739,7 +18136,7 @@ win.broadcast=imgui.OnFrame(function()return uiReady and hall.broadcast.visible(
     function()hall.broadcast.draw()end)
 win.broadcast.HideCursor=false
 
-local mobileToastFrame=rawImgui.OnFrame(function()return uiReady and hall.toast.visible()end,
+local mobileToastFrame=rawImgui.OnFrame(function()return uiReady and not scene_active and hall.toast.visible()end,
     function(self) hall.toast.draw(rawImgui) end)
 mobileToastFrame.HideCursor=true
 
@@ -17341,7 +18738,7 @@ function afind.bind(c)
                         if now >= job.readyAt then
                             table.remove(session.queue, 1)
                             bypass = true
-                            local ok, err = pcall(c.launch, job.argument, job.name)
+                            local ok, err = pcall(c.launch, job.argument, job.name,job.target)
                             bypass = false
                             if not ok then print('[StateHelper /afind] ' .. tostring(err)) end
                         end
@@ -17409,7 +18806,7 @@ function afind.bind(c)
         end
     end
 
-    function M.queueRoleplay(argument, commandName)
+    function M.queueRoleplay(argument, commandName,target)
         if bypass or not run then return false end
         if not valid(run) then
             M.halt()
@@ -17419,7 +18816,7 @@ function afind.bind(c)
         if #queue >= maxQueued then
             notify('Очередь отыгровок /afind заполнена.')
         else
-            queue[#queue + 1] = {argument = argument, name = commandName}
+            queue[#queue + 1] = {argument = argument, name = commandName,target=target}
         end
         return true
     end
@@ -17532,11 +18929,12 @@ function M.bind(env)
    elseif type(v)=='number'then
     if type(x)~='number'or x~=x or math.abs(x)>1e8 then x=v end
     local b=bounds[k];local lo,hi=0,100
+    if k=='winter_speed' then lo,hi=.2,2 elseif k=='speed' and group then lo,hi=20,200;b=nil elseif k=='palette' then lo,hi=1,3 end
     if group=='colors'or group=='accents'then lo,hi=-1,16777215
     elseif group=='icons'then lo,hi=1,#A.icons
     elseif b then lo,hi=b[1],b[2]
     end
-    t[k]=clamp((k=='tx'or k=='ty')and floor(x*100+.5)/100 or floor(x+.5),lo,hi)
+    t[k]=clamp(k=='winter_speed' and x or (k=='tx'or k=='ty')and floor(x*100+.5)/100 or floor(x+.5),lo,hi)
    elseif type(v)=='boolean'then t[k]=type(x)=='boolean'and x or (type(x)~='boolean'and v)or false
    else t[k]=type(x)==type(v)and x or v end
   end
@@ -17545,7 +18943,10 @@ function M.bind(env)
    if t.family~=1 and t.family~=10 and t.family~=31 then t.family=1 end
    if t.heading~=1 and t.heading~=10 and t.heading~=31 then t.heading=1 end
    if t.family~=10 then t.textStyle=1 end
-   if t.style~=1 and t.style~=3 and t.style~=4 then t.style=1 end
+   if t.style~=1 and t.style~=3 and t.style~=4 then
+    t.style=1;t.radius,t.cardR,t.buttonR,t.inputR=12,7,5,3
+    t.border,t.borderAlpha,t.shadow=15,100,0
+   end
    t.bodySize,t.smallSize,t.titleSize,t.iconSize=17,15,19,17
   end
   return t
@@ -17604,32 +19005,36 @@ function M.bind(env)
   local day=v.dayAt<=v.nightAt and n>=v.dayAt and n<v.nightAt or v.dayAt>v.nightAt and (n>=v.dayAt or n<v.nightAt)
   return day and v.day or v.night
  end
- local seasonFields={'winter_enabled','anim_win','cef_notif','winter_show_snow','winter_show_garland','winter_snow_front','winter_snow','winter_speed','winter_wind','winter_glow','winter_garland_style'}
- function A.capture()
-  local legacy={};for _,k in ipairs(seasonFields)do legacy[k]=setting[k]end
-  return {design=copy(d),legacy=legacy}
+ local options={winter_enabled=false,anim_win=true,cef_notif=true,winter_show_snow=true,winter_show_garland=true,winter_snow_front=false,winter_snow=45,winter_speed=.9,winter_wind=45,winter_glow=65,winter_garland_style='amber',season_profiles={}}
+ for _,key in ipairs{'spring','summer','autumn'}do
+  options.season_profiles[key]={moving=true,branch=true,detail=true,extra=key~='autumn',front=true,palette=1,density=key=='spring' and 56 or key=='summer' and 48 or 52,speed=key=='autumn' and 85 or 90,wind=key=='summer' and 62 or 44,brightness=86}
  end
- function A.validate(v)
-  if type(v)~='table'or type(v.design)~='table'then return nil end
-  local result={design=clean(v.design,defaults),legacy={}}
-  if type(v.legacy)=='table'then
-   for _,k in ipairs(seasonFields)do
-    local x=v.legacy[k]
-    if type(setting[k])=='boolean'and type(x)=='boolean'then result.legacy[k]=x
-    elseif type(x)=='number'and x==x and (k=='winter_snow'or k=='winter_wind'or k=='winter_glow')then result.legacy[k]=clamp(x,0,100)
-    elseif k=='winter_speed'and type(x)=='number'and x==x then result.legacy[k]=clamp(x,.2,2)
-    elseif k=='winter_garland_style'and (x=='ice'or x=='amber'or x=='noel')then result.legacy[k]=x end
+ local function snapshot(design,src)
+  local o=clean(src,options)
+  if o.winter_garland_style~='ice' and o.winter_garland_style~='noel' then o.winter_garland_style='amber' end
+  local visual=clean(design,defaults);visual.schema=2
+  for _,key in ipairs{'icons','visible'}do
+   local map=design[key]
+   if type(map)=='table' and map.reminder==nil and type(map.timers)==type(visual[key].reminder) then
+    visual[key].reminder=key=='icons' and clamp(floor(map.timers),1,#A.icons) or map.timers
    end
+   visual[key].timers=visual[key].reminder
   end
-  return result
+  return {version=1,design=visual,options=o}
+ end
+ function A.capture()return snapshot(d,setting)end
+ function A.validate(v)
+  if type(v)~='table' or type(v.design)~='table' or type(v.design.theme)~='number' then return end
+  if v.version==1 and type(v.options)=='table' then return snapshot(v.design,v.options)end
+  if v.version==nil and type(v.legacy)=='table' then return snapshot(v.design,v.legacy)end
  end
  function A.restore(v)
   local data=A.validate(v);if not data then return false end
   current();d=data.design;d.schema=2;A.d=d;setting.visual=d
-  for k,x in pairs(data.legacy)do setting[k]=x end
+  for k,x in pairs(data.options)do setting[k]=x end
   A.dirty=true;return true
  end
- function A.reset() A.restore({design=copy(defaults),legacy={winter_enabled=false,anim_win=true,cef_notif=true}})end
+ function A.reset() A.restore(snapshot(defaults,options))end
  function A.push(v)A.history[#A.history+1]=copy(v);if #A.history>24 then table.remove(A.history,1)end end
  profilesFromSettings=function()
   A.profiles={};A.profileName=type(setting.appearance_profile)=='string'and setting.appearance_profile or nil
@@ -17646,7 +19051,13 @@ function M.bind(env)
   d.schema=2;setting.visual=d;setting.appearance_profiles=copy(A.profiles);seenProfiles=setting.appearance_profiles
   if A.profileName then setting.appearance_profile=A.profileName else setting.appearance_profile=nil end
   local ok,result=pcall(env.save)
-  return ok and result~=false
+  if ok and result~=false then
+   if A.retryAt then A.message('Изменения сохранены')end
+   A.retryAt=nil;A.retryDelay=nil;return true
+  end
+  if not A.retryAt then A.message('Не удалось сохранить оформление. Попробуем ещё раз.')end
+  A.retryDelay=min(30,(A.retryDelay or 1)*2);A.retryAt=os.time()+A.retryDelay
+  return false
  end
  function A.message(text)A.notice=text;A.untilTime=os.clock()+3 end
  function A.navInfo()return d,A.tabs,A.names,A.icons end
@@ -17779,6 +19190,7 @@ function M.bind(env)
  end
  function A.tick()
   current()
+  if A.retryAt and os.time()>=A.retryAt and not A.live and not A.pending then A.persist()end
   local now=os.time()
   local dt=os.date('*t',now);local id=A.active(d,dt)
   local seasonal=d.seasonAccent and setting.winter_enabled==true
@@ -17806,11 +19218,14 @@ function M.bind(env)
 
  local function imageInfo(path)
   local f=io.open(path,'rb');if not f then return end
+  local size=f:seek('end');if not size or size>67108864 then f:close();return end;f:seek('set',0)
   local dat=f:read(65536)or'';f:close()
   local function be(o,n)local v=0;for i=o,o+n-1 do local b=dat:byte(i);if not b then return nil end;v=v*256+b end;return v end
   local function le(o,n)local v=0;for i=o+n-1,o,-1 do local b=dat:byte(i);if not b then return nil end;v=v*256+b end;return v end
   if dat:sub(1,8)==string.char(137,80,78,71,13,10,26,10)then return be(17,4),be(21,4)
-  elseif dat:sub(1,2)=='BM'then return le(19,4),le(23,4)
+  elseif dat:sub(1,2)=='BM'then
+   local h=le(23,4);if not h then return end
+   return le(19,4),h>=2147483648 and 4294967296-h or h,le(29,2)==24 and le(31,4)==0 and le(15,4)>=40,le(11,4),h>=2147483648
   elseif dat:sub(1,2)==string.char(255,216)then
    local i=3
    while i+7<#dat do
@@ -17821,93 +19236,175 @@ function M.bind(env)
    end
   end
  end
+ local function releasePic()
+  local release=raw.ReleaseTexture or raw.DestroyTexture
+  if A.pic and release then pcall(release,A.pic.texture)end
+  A.pic=nil
+ end
+ -- Downsample uncompressed BMP one scanline at a time, keeping source orientation.
+ local function bitmap(path,w,h,tw,th,pos,top)
+  local stride=floor((w*3+3)/4)*4
+  local row=floor((tw*3+3)/4)*4
+  local size=54+row*th
+  local out=ffi.new('uint8_t[?]',size)
+  local function put(i,v,n)
+   for j=i,i+n-1 do out[j]=v%256;v=floor(v/256)end
+  end
+  put(0,19778,2);put(2,size,4);put(10,54,4);put(14,40,4)
+  put(18,tw,4);put(22,th,4);put(26,1,2);put(28,24,2);put(34,size-54,4)
+  local f=assert(io.open(path,'rb'))
+  if pos<54 or pos+stride*h>f:seek('end') then f:close();return end
+  local k=(100-d.saturation)*.01
+  for y=0,th-1 do
+   local sy=floor((y+.5)*h/th)
+   f:seek('set',pos+(top and h-1-sy or sy)*stride)
+   local line=f:read(stride)
+   if not line or #line~=stride then f:close();return end
+   for x=0,tw-1 do
+    local j=floor((x+.5)*w/tw)*3+1
+    local b,g,r=line:byte(j,j+2)
+    local grey=(.299*r+.587*g+.114*b)*k
+    local i=54+y*row+3*x
+    out[i],out[i+1],out[i+2]=b*(1-k)+grey,g*(1-k)+grey,r*(1-k)+grey
+   end
+  end
+  f:close()
+  return raw.CreateTextureFromMemory(out,size)
+ end
+ -- Android 11+ decodes directly at the target size. Pass a top-down TGA to mimgui.
+ function A.decodeScaled(path,w,h)
+  if not A.decoder then
+   ffi.cdef[[
+    typedef struct AImageDecoder SHDecoder;
+    int AImageDecoder_createFromBuffer(const void*,size_t,SHDecoder**);
+    int AImageDecoder_setTargetSize(SHDecoder*,int,int);
+    int AImageDecoder_setAndroidBitmapFormat(SHDecoder*,int);
+    int AImageDecoder_decodeImage(SHDecoder*,void*,size_t,size_t);
+    void AImageDecoder_delete(SHDecoder*);
+   ]]
+   A.decoder=ffi.load('jnigraphics')
+  end
+  local lib=A.decoder
+  local f=assert(io.open(path,'rb'));local data=f:read(67108865);f:close()
+  assert(data and #data<=67108864)
+  local ptr=ffi.new('SHDecoder*[1]')
+  local size=w*h*4
+  local buf=ffi.new('uint8_t[?]',size+18)
+  assert(lib.AImageDecoder_createFromBuffer(data,#data,ptr)==0)
+  local ok=pcall(function()
+   assert(lib.AImageDecoder_setAndroidBitmapFormat(ptr[0],1)==0)
+   assert(lib.AImageDecoder_setTargetSize(ptr[0],w,h)==0)
+   assert(lib.AImageDecoder_decodeImage(ptr[0],buf+18,w*4,size)==0)
+  end)
+  lib.AImageDecoder_delete(ptr[0])
+  assert(ok and #data>0)
+  buf[2],buf[12],buf[13],buf[14],buf[15],buf[16],buf[17]=2,w%256,floor(w/256),h%256,floor(h/256),32,40
+  for i=18,size+17,4 do buf[i],buf[i+2]=buf[i+2],buf[i] end
+  return raw.CreateTextureFromMemory(buf,size+18)
+ end
+ local function photo(path,ext)
+  local w,h,bmp,pos,top=imageInfo(path)
+  if not w or not h or min(w,h)<1 or max(w,h)>16384 or w*h>50331648 then return end
+  local scale=min(1,2048/max(w,h))
+  local tw,th=max(1,floor(w*scale+.5)),max(1,floor(h*scale+.5))
+  local tex
+  if bmp and (scale<1 or d.saturation<100) then
+   tex=bitmap(path,w,h,tw,th,pos,top)
+  elseif scale<1 then
+   tex=A.decodeScaled(path,tw,th)
+  else tex=raw.CreateTextureFromFile(path)end
+  if tex and tonumber(tex)~=0 then return {texture=tex,w=w,h=h,tw=tw,th=th,ext=ext,bmp=bmp,sat=d.saturation}end
+ end
  function A.drawBackground(x,y,w,h)
   d=A.d;if setting.first_start then return end
   local dl=imgui.GetWindowDrawList()
   imgui.SetCursorPos(V(0,0));local p=imgui.GetCursorScreenPos()
-  local ax,aw=x,w
-  if d.area==2 then aw=w*.265 elseif d.area==3 then ax=x+w*.265;aw=w*.735 end
+  local list,sin=dl,math.sin
+  local function blend(c,a)return col(A.fade(c,a))end
+  w,h=w+2*x,h+2*y
+  if d.background~=5 and A.pic then releasePic();A.picTried=false end
+  local x,y=p.x+5,p.y+39
+  local width,height=w-10,h-80
+  if height<=0 then return end
+  if d.area==2 then width=min(width,219)
+  elseif d.area==3 then x=x+221;width=width-221 end
+  if width<8 then return end
   if d.background>=2 and d.background<=4 then
-   local nx,ny=A.quality==1 and 22 or 44,A.quality==1 and 12 or 24
-   if d.background==2 then nx=1 end
-   for j=0,ny-1 do for i=0,nx-1 do
-    local tx,ty=(i+.5)/nx,(j+.5)/ny
-    local t=d.background==2 and ty or d.background==3 and (tx+ty)*.5 or clamp(math.sqrt((tx-.5)^2+(ty-.5)^2)*1.414,0,1)
-    local c=A.mix(cl.main,cl.gradient,t*d.mix*.01)
-    dl:AddRectFilled(V(p.x+ax+aw*i/nx,p.y+y+h*j/ny),V(p.x+ax+aw*(i+1)/nx+.5,p.y+y+h*(j+1)/ny+.5),col(c))
-   end end
+   local c,z=blend(cl.gradient,d.mix*.01),blend(cl.gradient,0)
+   if d.background==2 then list:AddRectFilledMultiColor(V(x,y),V(x+width,y+height),z,z,c,c)
+   elseif d.background==3 then
+    local mid=blend(cl.gradient,d.mix*.005)
+    list:AddRectFilledMultiColor(V(x,y),V(x+width,y+height),c,mid,z,mid)
+   else
+    list:PushClipRect(V(x,y),V(x+width,y+height),true)
+    local n=A.quality==1 and 6 or 20
+    for i=n,1,-1 do
+     list:AddCircleFilled(V(x+width*.43,y+height*.48),max(width,height)*.58*i/n,blend(cl.gradient,d.mix*.014/n),36)
+    end
+    list:PopClipRect()
+   end
   elseif d.background==5 then
-   if A.reload then
-    if A.pic and raw.DestroyTexture then pcall(raw.DestroyTexture,A.pic.texture)end
+   if A.reload or (A.pic and A.pic.bmp and A.pic.sat~=d.saturation and not imgui.IsAnyItemActive()) then
+    releasePic()
     A.reload=nil;A.pic=nil;A.picTried=false
    end
    if not A.pic and not A.picTried then
     A.picTried=true
     for _,ext in ipairs{'png','jpg','jpeg','bmp'}do
      local path=env.root..'/Images/background.'..ext
-     local iw,ih=imageInfo(path)
-     if iw and ih and iw>0 and ih>0 and iw<=8192 and ih<=8192 then
-      local ok,tex=pcall(env.texture,path);if ok and tex then A.pic={texture=tex,w=iw,h=ih,ext=ext};break end
-     end
+     local ok,pic=pcall(photo,path,ext)
+     if ok and pic then A.pic=pic;break end
+     if not ok then A.message('Не удалось уменьшить фон. Выберите изображение до 2048 px.')end
     end
    end
-   if A.pic then
-    local iw,ih=A.pic.w,A.pic.h
-    local tx,ty,tw,th=ax,y,aw,h
-    local u1,v1,u2,v2=0,0,1,1
-    local zoom=d.zoom/100
-    if d.fit==1 then
-     local ratio=aw/h
-     local r=iw/ih
-     local ux,vy=min(1,ratio/r)/zoom,min(1,r/ratio)/zoom
-     u1=(1-ux)*d.panX/100;v1=(1-vy)*d.panY/100;u2=u1+ux;v2=v1+vy
-    elseif d.fit==2 then
-     local fit=min(aw/iw,h/ih);tw=iw*fit;th=ih*fit
-     tx=ax+(aw-tw)*d.panX/100;ty=y+(h-th)*d.panY/100
-     local uv=1/zoom;u1=(1-uv)*d.panX/100;v1=(1-uv)*d.panY/100;u2=u1+uv;v2=v1+uv
-    else
-     local uv=1/zoom;u1=(1-uv)*d.panX/100;v1=(1-uv)*d.panY/100;u2=u1+uv;v2=v1+uv
+   local pic=A.pic
+   if pic then
+    local sw,sh=width,height
+    local k=d.zoom*.01
+    if d.fit~=3 then
+     local f=(d.fit==1 and max or min)(width/pic.w,height/pic.h)
+     sw,sh=f*pic.w,f*pic.h
     end
-    local ok=pcall(function()dl:AddImageRounded(A.pic.texture,V(p.x+tx,p.y+ty),V(p.x+tx+tw,p.y+ty+th),V(u1,v1),V(u2,v2),col(C(1,1,1,d.pictureAlpha*.01)),d.radius,15)end)
-    if ok and d.darken>0 then dl:AddRectFilled(V(p.x+tx,p.y+ty),V(p.x+tx+tw,p.y+ty+th),col(C(0,0,0,d.darken*.01)),d.radius,15)
-    elseif not ok then A.pic=nil;A.message('Фоновое изображение не поддерживается текущим рендерером')end
+    sw,sh=sw*k,sh*k
+    local px,py=x+(width-sw)*d.panX*.01,y+(height-sh)*d.panY*.01
+    local l,t=max(x,px),max(y,py)
+    local r,b=min(px+sw,x+width),min(py+sh,y+height)
+    local value=1-d.darken*.01
+    list:AddImage(pic.texture,V(l,t),V(r,b),V((l-px)/sw,(t-py)/sh),V((r-px)/sw,(b-py)/sh),col(C(value,value,value,d.pictureAlpha*.01)))
    end
   end
-  if d.texture~=1 and A.quality>1 then
-   local c=col(A.fade(cl.pattern,d.patternAlpha*.01))
-   local function line(x1,y1,x2,y2)dl:AddLine(V(p.x+x1,p.y+y1),V(p.x+x2,p.y+y2),c,1)end
-   local step=16
-   if d.texture==2 then
-    local total=min(d.cap,math.floor(aw*h/150))
-    for i=1,total do
-     local xx=ax+1+(i*113.37)%max(1,aw-2);local yy=y+1+(i*73.71)%max(1,h-2)
-     dl:AddCircleFilled(V(p.x+xx,p.y+yy),.65,c,6)
+  if width>28 and d.texture>1 and d.patternAlpha>0 and A.quality>1 then
+   local color=blend(cl.pattern,d.patternAlpha*.0014)
+   local step=A.quality==3 and 18 or 27
+   list:PushClipRect(V(x,y),V(x+width,y+height),true)
+   if d.texture<=3 then
+    for i=1,(d.texture==2 and 460 or floor(width/step)*floor(height/step)) do
+     local a=x+(d.texture==2 and i*197.13%width or (i-1)%floor(width/step)*step+8)
+     local b=y+(d.texture==2 and i*i*41.7%height or floor((i-1)/floor(width/step))*step+8)
+     list:AddRectFilled(V(a,b),V(a+1.6,b+1.6),color,0,15)
     end
-   elseif d.texture==3 then
-    for yy=y+10,y+h-8,18 do for xx=ax+10,ax+aw-8,18 do dl:AddCircleFilled(V(p.x+xx,p.y+yy),1,c,8)end end
    elseif d.texture==4 then
-    for yy=y+12,y+h-1,20 do line(ax,yy,ax+aw,yy)end
-    for xx=ax+12,ax+aw-1,20 do line(xx,y,xx,y+h)end
-   elseif d.texture==5 then
-    for start=-h,aw,18 do
-     local sx=max(0,start);local sy=max(0,-start);local n=min(aw-sx,h-sy)
-     if n>0 then line(ax+sx,y+sy,ax+sx+n,y+sy+n)end
-    end
-   elseif d.texture==6 then
-    for j=0,math.floor(h/12)-1 do for i=0,math.floor(aw/12)-1 do
-     if (i+j)%2==0 then dl:AddRectFilled(V(p.x+ax+i*12,p.y+y+j*12),V(p.x+ax+i*12+11,p.y+y+j*12+5),c)end
-    end end
+    for i=0,width,step do list:AddLine(V(x+i,y),V(x+i,y+height),color,1) end
+    for i=0,height,step do list:AddLine(V(x,y+i),V(x+width,y+i),color,1) end
    elseif d.texture==7 then
-    for yy=y+12,y+h-10,24 do
-     for xx=ax,ax+aw-9,9 do line(xx,yy+4*math.sin((xx-ax)/28),xx+9,yy+4*math.sin((xx+9-ax)/28))end
+    for j=0,height+step,step do
+     for i=0,width,22 do list:AddLine(V(x+i,y+j+8*sin(i*.018)),V(x+i+22,y+j+8*sin((i+22)*.018)),color,1) end
+    end
+   else
+    local pitch=d.texture==6 and 13 or step
+    for i=-height,width,pitch do
+     list:AddLine(V(x+i,y),V(x+i+height,y+height),color,d.texture==6 and 5 or 1)
+     if d.texture==6 then list:AddLine(V(x+i,y+height),V(x+i+height,y),color,2) end
     end
    end
+   list:PopClipRect()
   end
-  if d.edge then dl:AddRect(V(p.x+x,p.y+y),V(p.x+x+w,p.y+y+h),col(A.fade(cl.def,.65)),d.radius,15,max(1,d.border*.12))end
+  if d.edge then list:AddRect(V(p.x+3,p.y+3),V(p.x+w-3,p.y+h-3),blend(cl.def,d.luminance*.01),d.radius,15,1.5) end
+  if d.style==4 then list:AddLine(V(p.x+16,p.y+4),V(p.x+w-16,p.y+4),col(C(1,1,1,.28)),1) end
  end
  function A.drawBackdrop()A.drawBackground(4,4,840,440)end
  function A.cleanup()
-  if A.pic and raw.DestroyTexture then pcall(raw.DestroyTexture,A.pic.texture)end
+  releasePic()
   A.pic=nil
  end
 
@@ -18040,7 +19537,7 @@ function M.bind(env)
    if over then A.buttonLight(dl,p.x+x,p.y+t,w,h,1) end
   local bright=.3*bg.x+.59*bg.y+.11*bg.z
   label(x+4,t+(h-14)/2,text,bright>.62 and A.rgb(0x151515) or A.rgb(0xfafafa),14,w-8,'center',nil,id=='toastStylename' or id=='anchorname')
-  return ok,down
+  return ok,down,over
  end
  local function changed()
   A.pending=true;A.dirty=true
@@ -18392,12 +19889,12 @@ local function background()
   if d.background==5 then
    hint('StateMobile/Images: background.png, .jpg, .jpeg, .bmp')
    if button('reload',16,y,180,'Загрузить заново') then A.reload=true;A.picTried=false end
-   label(210,y+6,A.pic and (A.pic.w..' x '..A.pic.h..'  >  2048 x 2048  /  '..A.pic.ext) or 'Изображение из заготовленной папки',cl.muted,13)
+   label(210,y+6,A.pic and (A.pic.w..' x '..A.pic.h..'  >  '..A.pic.tw..' x '..A.pic.th..'  /  '..A.pic.ext) or 'Изображение из заготовленной папки',cl.muted,13)
    y=y+36
    choice('fit','Масштабирование',{'Заполнить','Вписать','Растянуть'})
    slider('pictureAlpha','Видимость',0,100,'%');slider('darken','Затемнение',0,100,'%')
-   if A.pic and A.pic.ext=='bmp' then
-    hint('Редактирование насыщенности BMP доступно в ПК-версии.')
+   if A.pic and A.pic.bmp then
+    slider('saturation','Насыщенность',0,100,'%');hint('Для BMP 24 бит без сжатия. Применяется при загрузке.')
    end
    slider('zoom','Масштаб',100,220,'%');slider('panX','Смещение по X',0,100,'%');slider('panY','Смещение по Y',0,100,'%')
   end
@@ -18462,6 +19959,14 @@ local function background()
   if d.stats then hint(string.format('Обработка меню в Lua, среднее за кадр   %.2f мс',A.cost or 0)) end
  end
  local name=imgui.new.char[64]()
+ local function copyTitle(s)
+  local n=0
+  for i=1,#s do
+   local b=s:byte(i)
+   if b<128 or b>=192 then n=n+1;if n==25 then return s:sub(1,i-1)end end
+  end
+  return s
+ end
  local function profileName()
   local s=ffi.string(name):gsub('[%c]',''):match('^%s*(.-)%s*$')
   if s=='' then return 'Профиль '..(#A.profiles+1) end
@@ -18540,7 +20045,7 @@ local function background()
     local title=profileName()
     if name[0]~=0 and title then if A.profileName==item.name then A.profileName=title end;item.name=title;name[0]=0;A.persist() else A.message('Введите новое название профиля') end
    end
-   if button('dup'..i,400,y+36,83,'Копия') then addProfile(item.name:sub(1,24)..' (копия)',copy(item.data)) end
+   if button('dup'..i,400,y+36,83,'Копия') then addProfile(copyTitle(item.name)..' (копия)',copy(item.data)) end
    if button('del'..i,490,y+36,95,'Удалить') and confirm('del'..i) then
     if A.profileName==item.name then A.profileName=nil end;table.remove(A.profiles,i);A.persist();break
    end
@@ -18566,13 +20071,13 @@ local function background()
    imgui.SetCursorPos(V(x,t));ok=imgui.InvisibleButton(id,V(w,26));hot=imgui.IsItemHovered()
   else ok,hot=hit(id,x,t,w,26) end
   local bg=active and cl.def or hot and cl.hover or cl.card
-  rect(x,t,w,26,bg,6);frame(x,t,w,26,active and cl.def or cl.line,6)
+  rect(x,t,w,26,bg,6);frame(x+.5,t+.5,w-1,25,cl.line,6)
   imgui.PushFont(font[2]);local ts=imgui.CalcTextSize(title)
   local gx=x+(w-15-ts.x)*.5
   dl:AddCircleFilled(V(p.x+gx+3,p.y+t+13),3.6,col(dot),12)
   dl:AddCircleFilled(V(p.x+gx+2.2,p.y+t+12.1),1.1,col(C(1,1,1,.55)),8)
   imgui.SetCursorPos(V(gx+15,t+(26-ts.y)*.5))
-  imgui.TextColored(active and cl.onAccent or cl.text,title);imgui.PopFont()
+  imgui.TextColored(active and C(1,1,1,1) or cl.text,title);imgui.PopFont()
   return ok
  end
  local function seasonSlider(k,title,x,t,lo,hi,mul,default,suffix)
@@ -18619,9 +20124,9 @@ local function background()
    local hasRaw=raw.PushClipRect and raw.PopClipRect
    if hasRaw then raw.PushClipRect(raw.ImVec2((p.x+16)*k,(p.y+base)*k),raw.ImVec2((p.x+596)*k,(p.y+edge)*k),true) end
    dl:PushClipRect(V(p.x+16,p.y+base),V(p.x+596,p.y+edge),true)
-   -- Keep the PC's five compact rows, omitting all hitboxes until fully inside the reveal.
    local function detail(offset,required,fn)
-    if offset+required<=height+.001 then fn(base+offset) end
+    local t=offset-14*(1-height/210)
+    if t<height and (hasRaw or (t>=0 and t+required<=height+.001)) then fn(base+t) end
    end
    detail(7,26,function(t)
     seasonSwitch('winter_show_snow','Снег',28,t)
@@ -18657,9 +20162,11 @@ local function background()
   toggle('seasonAccent','Акцент по сезону')
   toggle('extras','Дополнительные окна')
   toggle('festiveToast','Сезон в уведомлениях')
-  toggle('quiet','Постепенно снижать яркость')
-  toggle('typing','Скрывать частицы при вводе')
   toggle('near','Приглушать снег у курсора')
+  if on then
+   toggle('quiet','Постепенно снижать яркость')
+   toggle('typing','Скрывать частицы при вводе')
+  end
  end
 
  local sections={themes,colors,shape,fonts,motion,panel,background,lighting,seasons,notifications,performance,profiles}
@@ -18671,14 +20178,28 @@ local function background()
    A.persist()
   end
  end
+ local function recordCost(started)
+  local samples=A.samples or {};A.samples=samples
+  local i=(A.sampleIndex or 0)%60+1;A.sampleIndex=i
+  local ms=(os.clock()-started)*1000
+  A.totalCost=(A.totalCost or 0)-(samples[i] or 0)+ms
+  samples[i]=ms;A.cost=A.totalCost/#samples
+ end
  function A.editor()
   if not A.ready then return end
   A.tick();local started=os.clock();A.previous=A.previous or A.capture();A.baseline=A.baseline or A.capture()
   origin();local section=A.page
-  if section==0 then home();imgui.SetCursorPos(V(16,y));imgui.Dummy(V(1,12));A.cost=(os.clock()-started)*1000;return end
+  if section==0 then home();imgui.SetCursorPos(V(16,y));imgui.Dummy(V(1,12));recordCost(started);return end
   if button('back',16,9,65,'Назад')then page(0);A.flush();return end
   label(94,14,pages[section][1],cl.title,16,207,nil,section==4 and A.origTitle or bold_font[1])
-  local _,compare=button('compare',306,9,89,'Сравнить',A.compare)
+  local _,compare,hoverCompare=button('compare',306,9,89,'Сравнить',A.compare)
+  if hoverCompare or compare then
+   A.hoverStart=A.hoverStart or imgui.GetTime()
+   if compare or imgui.GetTime()-A.hoverStart>.45 then
+    A.message(compare and 'Отпустите, чтобы вернуться к текущему оформлению' or 'Удерживайте для сравнения с сохранённым стилем')
+    A.untilTime=os.clock()+.12
+   end
+  else A.hoverStart=nil end
   if compare~=A.compare then
    if compare then A.live=A.capture();A.restore(A.baseline)elseif A.live then local live=A.live;A.live=nil;A.restore(live)end
    A.compare=compare
@@ -18698,7 +20219,7 @@ local function background()
   if A.notice and os.clock()<A.untilTime then
    origin();rect(17,331,579,30,cl.bg,7);frame(17,331,579,30,cl.def,7);label(26,338,A.notice,cl.text,14,555,'center')
   end
-  A.cost=(os.clock()-started)*1000
+  recordCost(started)
  end
  function A.leave()
   if A.live then local saved=A.live;A.live=nil;A.compare=false;A.restore(saved)end
@@ -22141,100 +23662,116 @@ local function sh_is_loot_message(message)
 end
 
 
-function chat.hidden(setting, mes_col, mes)
+function chat.hidden(setting,mes_col,mescol)
     if not setting.hide_chat then return false end
-	if setting.put_mes[2] then
-		if mes:find('\206\225\250\255\226\235\229\237\232\229:') or mes:find('\206\242\240\229\228\224\234\242\232\240\238\226\224\235 \241\238\242\240\243\228\237\232\234') then
+	if setting.put_mes[2] and setting.hide_chat then
+		local icon_23b = string.char(0xEF, 0x88, 0xBB)
+		local icon_23c = string.char(0xEF, 0x88, 0xBC)
+		
+		if mescol:find(icon_23b, 1, true) == 1 or mescol:find(icon_23c, 1, true) == 1 or mescol:lower():find('^:uf23%x:', 1)
+		or mescol:find('\206\242\240\229\228\224\234\242\232\240\238\226\224\235') or mescol:find('^%s*\206\225\250\255\226\235\229\237\232\229:') then
 			return true
 		end
 	end
 	
-	if setting.put_mes[3] then
-		if mes:find('News LS') or mes:find('News SF') or mes:find('News LV') then
+	if mescol:find('\237\224 \242\229\240\240\232\242\238\240\232\232 \248\242\224\242\224 \225\243\248\243\229\242 \242\238\240\237\224\228\238') and setting.put_mes[11] and setting.hide_chat then
+		return true
+	end
+	
+	if setting.put_mes[3] and setting.hide_chat then
+		if mescol:find('News LS') or mescol:find('News SF') or mescol:find('News LV') then
 			return true
 		end
-		if mes:find('\195\238\241\242\252') or mes:find('\208\229\239\238\240\242\184\240') then
+		if mescol:find('\195\238\241\242\252') or mescol:find('\208\229\239\238\240\242\184\240') then
 			if mes_col == '9acd32' then
 				return true
 			end
 		end
 	end
-	
-	if setting.put_mes[1] then
-		if mes:find('~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~') or mes:find('- \206\241\237\238\226\237\251\229 \234\238\236\224\237\228\251 \241\229\240\226\229\240\224: /menu /help /gps /settings') 
-		or mes:find('\207\240\232\227\235\224\241\232 \228\240\243\227\224 \232 \239\238\235\243\247\232 \225\238\237\243\241 \226 \240\224\231\236\229\240\229') or mes:find('- \196\238\237\224\242 \232 \239\238\235\243\247\229\237\232\229 \228\238\239\238\235\237\232\242\229\235\252\237\251\245 \241\240\229\228\241\242\226 arizona-rp.com/donate') 
-		or mes:find('\207\238\228\240\238\225\237\229\229 \238\225 \238\225\237\238\226\235\229\237\232\255\245 \241\229\240\226\229\240\224') or mes:find('(\203\232\247\237\251\233 \234\224\225\232\237\229\242/\196\238\237\224\242)') or mes:find('\209 \239\238\236\238\249\252\254 \242\229\235\229\244\238\237\224 \236\238\230\237\238 \231\224\234\224\231\224\242\252') 
-		or mes:find('\194 \237\224\248\229\236 \236\224\227\224\231\232\237\229 \242\251 \236\238\230\229\248\252') or mes:find('\232\245 \237\224 \230\229\235\224\229\236\251\233 \242\238\225\238\233 {FFFFFF}\225\232\231\237\229\241') or mes:find('\200\227\240\238\234\232 \241\238 \241\242\224\242\243\241\238\236 (.+)\232\236\229\254\242 \225\238\235\252\248\229 \226\238\231\236\238\230\237\238\241\242\229\233') 
-		or mes:find('\236\238\230\237\238 \239\240\232\238\225\240\229\241\242\232 \240\229\228\234\232\229 {FFFFFF}\224\226\242\238\236\238\225\232\235\232, \224\234\241\229\241\241\243\224\240\251, \226\238\231\228\243\248\237\251\229') or mes:find('\239\240\229\228\236\229\242\251, \234\238\242\238\240\251\229 \226\251\228\229\235\255\242 \242\229\225\255 \232\231 \242\238\235\239\251! \205\224\248 \241\224\233\242:') 
-		or mes:find('\194\251 \236\238\230\229\242\229 \234\243\239\232\242\252 \241\234\235\224\228\241\234\238\229 \239\238\236\229\249\229\237\232\229') or mes:find('\210\224\234\232\236 \238\225\240\224\231\238\236 \226\251 \236\238\230\229\242\229 \241\225\229\240\229\247\252 \241\226\238\184 \232\236\243\249\229\241\242\226\238, \228\224\230\229 \229\241\235\232 \226\224\241 \231\224\225\224\237\255\242.') 
-		or mes:find('\221\242\238\242 \242\232\239 \237\229\228\226\232\230\232\236\238\241\242\232 \225\243\228\229\242 \237\224\226\241\229\227\228\224 \231\224\234\240\229\239\235\229\237 \231\224 \226\224\236\232 \232 \231\224 \237\229\227\238 \237\229 \237\243\230\237\238 \239\235\224\242\232\242\252.') or mes:find('{ffffff}\211\226\224\230\224\229\236\251\229 \230\232\242\229\235\232 \248\242\224\242\224, \238\242\234\240\251\242\224 \239\240\238\228\224\230\224 \225\232\235\229\242\238\226 \237\224 \240\229\233\241:') 
-		or mes:find('{ffffff}\207\238\228\240\238\225\237\229\229: {FF6666}/help \151 \207\229\240\229\235\184\242\251 \226 \227\238\240\238\228 Vice City.') or mes:find('{ffffff}\194\237\232\236\224\237\232\229! \205\224 \241\229\240\226\229\240\229 Vice City \228\229\233\241\242\226\243\229\242 \224\234\246\232\255 \2133 PayDay.') 
-		or mes:find('%[\207\238\228\241\234\224\231\234\224%] \200\227\240\238\234\232 \226\235\224\228\229\254\249\232\229 (.+) \228\238\236\224\236\232 \236\238\227\243\242 \225\229\241\239\235\224\242\237\238 \240\224\231 \226 \228\229\237\252 \239\238\235\243\247\224\242\252') or mes:find('%[\207\238\228\241\234\224\231\234\224%] \200\227\240\238\234\232 \226\235\224\228\229\254\249\232\229 (.+) \228\238\236\224\236\232 \236\238\227\243\242 \239\238\235\243\247\224\242\252 (.+) \203\224\240\246\224 \206\235\232\227\224\240\245\224')
-		or mes:find('\200\227\240\238\234\232 \241\238 \241\242\224\242\243\241\238\236 (.+)\232\236\229\254\242 \225\238\235\252\248\232\229 \226\238\231\236\238\230\237\238\241\242\232') or mes:find('{9ACD32}%[\207\238\228\241\234\224\231\234\224%]{FFFFFF} \205\229\227\228\229 \230\232\242\252?') or mes:find('{9ACD32}%[\207\238\228\241\234\224\231\234\224%]{FFFFFF} \207\240\238\230\232\226\224\255 \226 \238\242\229\235\229')
-		or mes:find('{9ACD32}%[\207\238\228\241\234\224\231\234\224%]{FFFFFF} \207\238\228\240\238\225\237\229\229') or mes:find('%[\200\237\244\238\240\236\224\246\232\255%] \207\240\238\228\224\226\224\233 \232 \239\238\234\243\239\224\233 \224\226\242\238\236\238\225\232\235\252\237\251\229 \237\238\236\229\240\224') 
-		or mes:find('\192\228\236\232\237\232\241\242\240\224\246\232\255 \241\229\240\226\229\240\224 \226 \239\238\232\241\234\229 \237\238\226\251\245 \241\239\238\237\241\238\240\238\226 \228\235\255 \239\240\238\226\229\228\229\237\232\255') or mes:find('\200\236\229\237\237\238 \194\251 \236\238\230\229\242\229 \241\242\224\242\252 \242\229\236 \241\224\236\251\236 \241\239\238\237\241\238\240\238\236, \225\235\224\227\238\228\224\240\255 \234\238\242\238\240\238\236\243 \225\243\228\229\242 \239\240\238\226\229\228\229\237\238') 
-		or mes:find('\209\239\238\237\241\232\240\238\226\224\242\252 \241\229\240\226\229\240\237\251\229 \236\229\240\238\239\240\232\255\242\232\255 \236\238\230\237\238 \241 \239\238\236\238\249\252\254 \234\238\236\224\237\228\251') or mes:find('\209 \243\226\224\230\229\237\232\229\236, \192\228\236\232\237\232\241\242\240\224\246\232\255 \241\229\240\226\229\240\224')
-		or mes:find('\205\224 \241\229\240\226\229\240\229 Vice City \228\229\233\241\242\226\243\229\242 \224\234\246\232\255') or mes:find('\214\229\237\242\240 \238\225\236\229\237\224 \232\236\243\249\229\241\242\226') or mes:find('\207\240\238\226\238\228\232 \225\229\231\238\239\224\241\237\251\233 \238\225\236\229\237 \232\236\243\249\229\241\242\226\238\236 \241 \228\240\243\227\232\236\232 \232\227\240\238\234\224\236\232')
-		or mes:find('%[\208\251\225\224\235\234\224%] \200\227\240\238\234 (.+) \231\224\237\255\235(.+)\236\229\241\242\238 \239\238 \234\238\235\232\247\229\241\242\226\243 \226\251\235\238\226\235\229\237\237\238\233 \240\251\225\251') or mes:find('\194\251 \236\238\230\229\242\229 \243\235\243\247\248\232\242\252 \241\226\238\232 \245\224\240\224\234\242\229\240\232\241\242\232\234\232 \237\224 \239\238\235\229 \225\232\242\226\251')
-		or mes:find('\209\239\232\241\224\237\237\251\233 \225\240\238\237\229\230\232\235\229\242 \237\224 4 \247\224\241\224 \228\224\241\242 \226\224\248\229\236\243 \239\229\240\241\238\237\224\230\243') or mes:find('\205\224\233\242\232 \241\234\235\224\228 \236\238\230\237\238(.+)\209\234\235\224\228 \241\239\232\241\224\237\237\251\245 \225\240\238\237\229\230\232\235\229\242\238\226') then 
+	if setting.put_mes[1] and setting.hide_chat then
+		if mescol:find('~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~') or mescol:find('- \206\241\237\238\226\237\251\229 \234\238\236\224\237\228\251 \241\229\240\226\229\240\224: /menu /help /gps /settings') 
+		or mescol:find('\207\240\232\227\235\224\241\232 \228\240\243\227\224 \232 \239\238\235\243\247\232 \225\238\237\243\241 \226 \240\224\231\236\229\240\229') or mescol:find('- \196\238\237\224\242 \232 \239\238\235\243\247\229\237\232\229 \228\238\239\238\235\237\232\242\229\235\252\237\251\245 \241\240\229\228\241\242\226 arizona-rp.com/donate') 
+		or mescol:find('\207\238\228\240\238\225\237\229\229 \238\225 \238\225\237\238\226\235\229\237\232\255\245 \241\229\240\226\229\240\224') or mescol:find('(\203\232\247\237\251\233 \234\224\225\232\237\229\242/\196\238\237\224\242)') or mescol:find('\209 \239\238\236\238\249\252\254 \242\229\235\229\244\238\237\224 \236\238\230\237\238 \231\224\234\224\231\224\242\252') 
+		or mescol:find('\194 \237\224\248\229\236 \236\224\227\224\231\232\237\229 \242\251 \236\238\230\229\248\252') or mescol:find('\232\245 \237\224 \230\229\235\224\229\236\251\233 \242\238\225\238\233 \225\232\231\237\229\241') or mescol:find('\200\227\240\238\234\232 \241\238 \241\242\224\242\243\241\238\236 (.+)\232\236\229\254\242 \225\238\235\252\248\229 \226\238\231\236\238\230\237\238\241\242\229\233') 
+		or mescol:find('\236\238\230\237\238 \239\240\232\238\225\240\229\241\242\232 \240\229\228\234\232\229 \224\226\242\238\236\238\225\232\235\232, \224\234\241\229\241\241\243\224\240\251, \226\238\231\228\243\248\237\251\229') or mescol:find('\239\240\229\228\236\229\242\251, \234\238\242\238\240\251\229 \226\251\228\229\235\255\242 \242\229\225\255 \232\231 \242\238\235\239\251! \205\224\248 \241\224\233\242:') 
+		or mescol:find('\194\251 \236\238\230\229\242\229 \234\243\239\232\242\252 \241\234\235\224\228\241\234\238\229 \239\238\236\229\249\229\237\232\229') or mescol:find('\210\224\234\232\236 \238\225\240\224\231\238\236 \226\251 \236\238\230\229\242\229 \241\225\229\240\229\247\252 \241\226\238\184 \232\236\243\249\229\241\242\226\238, \228\224\230\229 \229\241\235\232 \226\224\241 \231\224\225\224\237\255\242.') 
+		or mescol:find('\221\242\238\242 \242\232\239 \237\229\228\226\232\230\232\236\238\241\242\232 \225\243\228\229\242 \237\224\226\241\229\227\228\224 \231\224\234\240\229\239\235\229\237 \231\224 \226\224\236\232 \232 \231\224 \237\229\227\238 \237\229 \237\243\230\237\238 \239\235\224\242\232\242\252.') or mescol:find('\211\226\224\230\224\229\236\251\229 \230\232\242\229\235\232 \248\242\224\242\224, \238\242\234\240\251\242\224 \239\240\238\228\224\230\224 \225\232\235\229\242\238\226 \237\224 \240\229\233\241:') 
+		or mescol:find('\207\238\228\240\238\225\237\229\229: /help \151 \207\229\240\229\235\184\242\251 \226 \227\238\240\238\228 Vice City.') or mescol:find('\194\237\232\236\224\237\232\229! \205\224 \241\229\240\226\229\240\229 Vice City \228\229\233\241\242\226\243\229\242 \224\234\246\232\255 \2133 PayDay.') 
+		or mescol:find('%[\207\238\228\241\234\224\231\234\224%] \200\227\240\238\234\232 \226\235\224\228\229\254\249\232\229 (.+) \228\238\236\224\236\232 \236\238\227\243\242 \225\229\241\239\235\224\242\237\238 \240\224\231 \226 \228\229\237\252 \239\238\235\243\247\224\242\252') or mescol:find('%[\207\238\228\241\234\224\231\234\224%] \200\227\240\238\234\232 \226\235\224\228\229\254\249\232\229 (.+) \228\238\236\224\236\232 \236\238\227\243\242 \239\238\235\243\247\224\242\252 (.+) \203\224\240\246\224 \206\235\232\227\224\240\245\224')
+		or mescol:find('\200\227\240\238\234\232 \241\238 \241\242\224\242\243\241\238\236 (.+)\232\236\229\254\242 \225\238\235\252\248\232\229 \226\238\231\236\238\230\237\238\241\242\232') or mescol:find('%[\207\238\228\241\234\224\231\234\224%] \205\229\227\228\229 \230\232\242\252?') or mescol:find('%[\207\238\228\241\234\224\231\234\224%] \207\240\238\230\232\226\224\255 \226 \238\242\229\235\229')
+		or mescol:find('%[\207\238\228\241\234\224\231\234\224%] \207\238\228\240\238\225\237\229\229') or mescol:find('%[\200\237\244\238\240\236\224\246\232\255%] \207\240\238\228\224\226\224\233 \232 \239\238\234\243\239\224\233 \224\226\242\238\236\238\225\232\235\252\237\251\229 \237\238\236\229\240\224') or mescol:find('%[Arizona Rent%]') or mescol:find('%[Item Market%]') or mescol:find('%[\195\238\237\234\224 \226\238\238\240\243\230\229\237\232\233%]') 
+		or mescol:find('\192\228\236\232\237\232\241\242\240\224\246\232\255 \241\229\240\226\229\240\224 \226 \239\238\232\241\234\229 \237\238\226\251\245 \241\239\238\237\241\238\240\238\226 \228\235\255 \239\240\238\226\229\228\229\237\232\255') or mescol:find('\200\236\229\237\237\238 \194\251 \236\238\230\229\242\229 \241\242\224\242\252 \242\229\236 \241\224\236\251\236 \241\239\238\237\241\238\240\238\236, \225\235\224\227\238\228\224\240\255 \234\238\242\238\240\238\236\243 \225\243\228\229\242 \239\240\238\226\229\228\229\237\238') 
+		or mescol:find('\209\239\238\237\241\232\240\238\226\224\242\252 \241\229\240\226\229\240\237\251\229 \236\229\240\238\239\240\232\255\242\232\255 \236\238\230\237\238 \241 \239\238\236\238\249\252\254 \234\238\236\224\237\228\251') or mescol:find('\209 \243\226\224\230\229\237\232\229\236, \192\228\236\232\237\232\241\242\240\224\246\232\255 \241\229\240\226\229\240\224')
+		or mescol:find('\205\224 \241\229\240\226\229\240\229 Vice City \228\229\233\241\242\226\243\229\242 \224\234\246\232\255') or mescol:find('\214\229\237\242\240 \238\225\236\229\237\224 \232\236\243\249\229\241\242\226') or mescol:find('\207\240\238\226\238\228\232 \225\229\231\238\239\224\241\237\251\233 \238\225\236\229\237 \232\236\243\249\229\241\242\226\238\236 \241 \228\240\243\227\232\236\232 \232\227\240\238\234\224\236\232')
+		or mescol:find('%[\208\251\225\224\235\234\224%] \200\227\240\238\234 (.+) \231\224\237\255\235(.+)\236\229\241\242\238 \239\238 \234\238\235\232\247\229\241\242\226\243 \226\251\235\238\226\235\229\237\237\238\233 \240\251\225\251') or mescol:find('\194\251 \236\238\230\229\242\229 \243\235\243\247\248\232\242\252 \241\226\238\232 \245\224\240\224\234\242\229\240\232\241\242\232\234\232 \237\224 \239\238\235\229 \225\232\242\226\251')
+		or mescol:find('\209\239\232\241\224\237\237\251\233 \225\240\238\237\229\230\232\235\229\242 \237\224 4 \247\224\241\224 \228\224\241\242 \226\224\248\229\236\243 \239\229\240\241\238\237\224\230\243') or mescol:find('\205\224\233\242\232 \241\234\235\224\228 \236\238\230\237\238(.+)\209\234\235\224\228 \241\239\232\241\224\237\237\251\245 \225\240\238\237\229\230\232\235\229\242\238\226') then 
 			return true
 		end
 	end
 	
-	if setting.put_mes[4] and (mes:find(' \232\241\239\251\242\224\235 \243\228\224\247\243 \239\240\232 \238\242\234\240\251\242\232\232 ') or mes:find('%[\211\228\224\247\224%] \200\227\240\238\234') or mes:find('\211\228\224\247\224 \243\235\251\225\237\243\235\224\241\252 \232\227\240\238\234\243')) then
+	if (mescol:find(' \232\241\239\251\242\224\235 \243\228\224\247\243 \239\240\232 \238\242\234\240\251\242\232\232 ') or mescol:find('%[\211\228\224\247\224%] \200\227\240\238\234') or mescol:find('\211\228\224\247\224 \243\235\251\225\237\243\235\224\241\252 \232\227\240\238\234\243')) and setting.put_mes[4] and setting.hide_chat then
 		return true
 	end
 
-	if mes:find('%[\209\225\238\240 \241\240\229\228\241\242\226%].-\238\240\227\224\237\232\231\224\246') and setting.put_mes[5] then
+	if mescol:find('%[\209\225\238\240 \241\240\229\228\241\242\226%].-\238\240\227\224\237\232\231\224\246') and setting.put_mes[5] and setting.hide_chat then
+		return true
+		end
+	if (mescol:find('\202\243\239\232\242\229 \235\238\242\229\240\229\233\237\251\233 \225\232\235\229\242 \232 \239\238\235\243\247\232\242\229 \226\238\231\236\238\230\237\238\241\242\252 \226\251\232\227\240\224\242\252') or mescol:find('\202\243\239\232\242\252 \235\238\242\229\240\229\233\237\251\229 \225\232\235\229\242\251 \236\238\230\237\238 \226 \243\235\232\247\237\251\245 \234\232\238\241\234\224\245'))
+	and setting.put_mes[7] and setting.hide_chat then
 		return true
 	end
 
-	if setting.put_mes[7] and (mes:find('\202\243\239\232\242\229 \235\238\242\229\240\229\233\237\251\233 \225\232\235\229\242 \232 \239\238\235\243\247\232\242\229 \226\238\231\236\238\230\237\238\241\242\252 \226\251\232\227\240\224\242\252')
-		or mes:find('\202\243\239\232\242\252 \235\238\242\229\240\229\233\237\251\229 \225\232\235\229\242\251 \236\238\230\237\238 \226 \243\235\232\247\237\251\245 \234\232\238\241\234\224\245')) then
+	if setting.put_mes[14] and setting.hide_chat
+	and mescol:find('^%[\203\238\242\229\240\229\233\237\224\255%] \200\227\240\238\234 .+ \231\224\225\240\224\235 \241\227\238\240\229\226\248\232\233 \239\240\232\231 %d+ AZ \226 \235\238\242\229\240\229\233\237\238\236 \240\238\231\251\227\240\251\248\229!$') then
 		return true
 	end
-
-	if mes:find('\195\238\241%.\205\238\226\238\241\242\232') and mes_col == '045fb4' and setting.put_mes[8] then
+	
+	if setting.put_mes[15] and setting.hide_chat
+	and mescol:find('^%[\199\235\238\226\229\249\224\255 \253\234\241\239\229\228\232\246\232\255%] \202\238\236\224\237\228\224 \239\238\228 \240\243\234\238\226\238\228\241\242\226\238\236 [%w_]+ \243\241\239\229\248\237\238 \239\240\238\248\235\232 \231\235\238\226\229\249\243\254 \253\234\241\239\229\228\232\246\232\254 \232 \239\238\225\229\228\232\235\232 \226\241\229\245 \226\240\224\227\238\226!$') then
 		return true
 	end
-
-	if setting.put_mes[6] then
-		if mes:find('%[\200\237\244\238\240\236\224\246\232\255%]{FFFFFF} \200\227\240\238\234 (.+) \239\240\232\238\225\240\229\235 ') or mes:find('%[VIP ADV%] {FFFFFF}') or mes:find('%[FOREVER%] {FFFFFF}')
-		or mes:find('%[PREMIUM%] {FFFFFF}') or mes:find('%[VIP%] {FFFFFF}') or mes:find('%[ADMIN%] {FFFFFF}') then
+	
+	if setting.put_mes[16] and setting.hide_chat
+	and sh_is_loot_message(mescol) then
+		return true
+	end
+	
+	if setting.put_mes[17] and setting.hide_chat
+	and mescol:find('^%[\200\237\244\238\240\236\224\246\232\255%] [%w_]+ \239\240\232 \241\225\238\240\229 \243\234\240\238\239\224 \241\235\238\226\232\235 \227\240\255\228\234\243 \228\235\255 \241\238\225\241\242\226\229\237\237\238\227\238 \226\251\240\224\249\232\226\224\237\232\255 \242\240\224\226\251%.$') then
+		return true
+	end
+	
+	if setting.put_mes[8] and setting.hide_chat then
+		if mes_col == '045fb4' or mescol:find('^%[ [^%]]+ %]') then
+			return true
+		end
+	end
+	
+	if setting.put_mes[12] and setting.hide_chat then
+		if mescol:find('\239\238\235\243\247\232\235 \237\224 \242\240\224\237\241\239\238\240\242') or mescol:find('\234\224\247\229\241\242\226\238 %d+ \229\228') then
+			return true
+		end
+	end
+	
+	if setting.put_mes[13] and setting.hide_chat then
+		if mescol:find('%[\208\224\225\238\247\224\255 \224\234\246\232\255%]') or mescol:find('\199\224\240\239\235\224\242\224 \237\224 %d+%% \226\251\248\229') then
 			return true
 		end
 	end
 
-	if mes:find('%[D%] ') and mes_col == '3399ff' and setting.put_mes[9] then
+	if mescol:find('%[D%] ') and mes_col == '3399ff' and setting.put_mes[9] and setting.hide_chat then
 		return true
 	end
 
-	if mes:find('%[R%] ') and mes_col == '2db043' and setting.put_mes[10] then
+	if mescol:find('%[R%] ') and mes_col == '2db043' and setting.put_mes[10] and setting.hide_chat then
 		return true
 	end
-	
-	
-	
-    if setting.put_mes[16] and sh_is_loot_message(mes) then return true end
-    local patterns = {
-        [11] = {'\205\224 \226\238\241\242\238\247\237\238\236 \239\238\225\229\240\229\230\252\229 \248\242\224\242\224'},
-        [12] = {'\239\238\235\243\247\232\235 \237\224 \242\240\224\237\241\239\238\240\242','\234\224\247\229\241\242\226\238 %d+ \229\228'},
-        [13] = {'%[\208\224\225\238\247\224\255 \224\234\246\232\255%]','\199\224\240\239\235\224\242\224 \237\224 %d+%% \226\251\248\229'},
-        [14] = {'^%[\203\238\242\229\240\229\233\237\224\255%].-\231\224\225\240\224\235 \241\227\238\240\229\226\248\232\233 \239\240\232\231'},
-        [15] = {'^%[\199\235\238\226\229\249\224\255 \253\234\241\239\229\228\232\246\232\255%].-\243\241\239\229\248\237\238 \239\240\238\248\235\232'},
-        [17] = {'\239\240\232 \241\225\238\240\229 \243\234\240\238\239\224 \241\235\238\226\232\235 \227\240\255\228\234\243'}
-    }
-    for id, options in pairs(patterns) do
-        if setting.put_mes[id] then
-            for _, pattern in ipairs(options) do if mes:find(pattern) then return true end end
-        end
-    end
     return false
 end
 
 function chat.receive(setting, color, message)
     if type(message) ~= 'string' then return end
-    local plain = message:gsub('{%x%x%x%x%x%x}', '')
+    local plain = message:gsub('{%x+}', '')
     local hex = bit.tohex(bit.rshift(color,8),6)
     if chat.hidden(setting,hex,plain) then
         table.insert(chat.log,1,{time=os.date('%H:%M:%S'),text=plain})
@@ -22242,28 +23779,38 @@ function chat.receive(setting, color, message)
         return false
     end
     if hex=='ff6347' and setting.replace_not_flood and plain:find('\205\229 \244\235\243\228\232!',1,true) then
-        chat.floodUntil = (chat.clock or 0)+3
+        local now=chat.clock or 0
+        local prev=chat.flood
+        local active=prev and now<prev.untilTime
+        chat.flood={start=now,untilTime=now+9,count=active and prev.count+1 or 1,
+            initial=active and chat.opacity(now) or 0}
         return false
     end
-    if setting.color_nick then
-        local kind = (plain:find('\227\238\226\238\240\232\242:',1,true) and hex=='ffffff' and setting.replace_ic)
-            or (plain:find('\234\240\232\247\232\242:',1,true) and hex=='f0e68c' and setting.replace_s)
-            or (plain:find('\227\238\226\238\240\232\242 \248\229\239\238\242\238\236:',1,true) and hex=='94b0c1' and setting.replace_c)
-            or (plain:match('^%(%(') and hex=='ffffff' and setting.replace_b)
-        local id = plain:match('%[(%d+)%]')
-        if kind and id and type(sampGetPlayerColor)=='function' then
-            local ok, tint = pcall(sampGetPlayerColor,tonumber(id))
-            if ok and type(tint)=='number' then
-                local nickColor=bit.tohex(bit.rshift(tint,8),6)
-                local _,last=message:find('%[%d+%][:]?%s*')
-                if last then
-                    local prefix=message:sub(1,last):gsub('{%x%x%x%x%x%x}','')
-                    return {color,'{'..nickColor..'}'..prefix..'{'..hex..'}'..message:sub(last+1)}
-                end
-            end
-        end
+    if not setting.color_nick then return end
+    local id=plain:match('%[(%d+)%]')
+    if not id then return end
+    local ic=hex=='ffffff' and setting.replace_ic and plain:find('\227\238\226\238\240\232\242:',1,true)
+    local shout=hex=='f0e68c' and setting.replace_s and plain:find('\234\240\232\247\232\242:',1,true)
+    local whisper=hex=='94b0c1' and setting.replace_c and plain:find('\227\238\226\238\240\232\242 \248\229\239\238\242\238\236:',1,true)
+    local name,oid,body=message:match('^%(%(%s*(.-)%[(%d+)%]: {B7AFAF}(.+)%)%)$')
+    local ooc=hex=='ffffff' and setting.replace_b and name
+    if not (ic or shout or whisper or ooc) then return end
+    local ok,c=pcall(chat.playerColor or sampGetPlayerColor,tonumber(ooc and oid or id))
+    if not ok or type(c)~='number' then return end
+    local tag=string.format('{%06X}',bit.band(c,0xffffff))
+    if ooc then
+        return {color,tag..'(( '..name..'['..oid..']: {B7AFAF}'..body:gsub('{B7AFAF}','')..tag..'))'}
     end
+    if shout then message=message:gsub('\234\240\232\247\232\242:', '\234\240\232\247\232\242:{F0E68C}',1) end
+    return {color,tag..message}
 end
+
+function chat.opacity(now)
+    local f=chat.flood
+    if not f or now>=f.untilTime then return 0 end
+    return math.min(1,f.initial+math.max(0,now-f.start)*500/255,math.max(0,f.untilTime-now-2.49)*500/255)
+end
+
 
 local faces={[')']=true,['(']=true,['))']=true,['((']=true,xD=true,XD=true,
     [':D']=true,[':d']=true,[':)']=true,[':(']=true}
@@ -22279,51 +23826,96 @@ local function enqueue(text, delay)
     return true
 end
 
-function chat.outgoing(setting, text, command)
+function chat.limit(input)
+    local n=tonumber((tostring(input or ''):gsub('%D','')))
+    return n and n>0 and n or 128
+end
+
+function chat.outgoing(setting,text,command,department)
     if chat.sending or type(text)~='string' then return end
-    local prefix, body, correct = '', text, true
+    local prefix,body,correct='',text,true
+    local accent=setting.accent
+    local auto
     if command then
-        local auto
         if text:find('^/r%s') then auto=setting.auto_cmd_r
         elseif text:find('^/time%s*$') then auto=setting.auto_cmd_time end
-        if auto and auto:find('%S') then enqueue(u8:decode(auto),2) end
-        local name, argument=text:match('^/(%S+)%s+(.+)$')
-        if not name then return end
+        local name,argument=text:match('^/(%S+)%s+(.+)$')
+        if not name then
+            if auto and auto:find('%S') and not enqueue(u8:decode(auto),2) then if chat.warn then chat.warn() end;return false end
+            return
+        end
         prefix,body,correct='/'..name..' ',argument,correctable[name]
-    elseif text:sub(1,1)=='/' then
-        return
-    elseif setting.accent.func then
-        if faces[text] then return end
-        if setting.accent.text~='' then
-            body='['..u8:decode(setting.accent.text)..' \224\234\246\229\237\242]: '..body
-        end
-    end
-    local changed, original=text,body
-    if setting.chat_corrector and correct then body=chat.correct(body) end
-    if not command or body~=original then changed=prefix..body end
-    if setting.wrap_text_chat.func then
-        local limit=math.max(32,math.min(128,tonumber(setting.wrap_text_chat.num_char) or 128))-#prefix
-        local exceeded, parts=chat.split(body,limit)
-        if exceeded then
-            for i=2,#parts do
-                if not enqueue(prefix..parts[i],command and 2 or 2.2) then break end
+        if name=='r' or name=='s' or name=='f' or name=='d' then
+            local active=accent.func and accent[name] and accent.text~=''
+            local tag=setting.teg_r or ''
+            local radio=''
+            if name=='r' and (not accent.func or active) and tag:find('%S') then
+                radio='['..u8:decode(tag)..']'
             end
-            changed=prefix..parts[1]
+            local label=active and '['..u8:decode(accent.text)..' \224\234\246\229\237\242]: ' or ''
+            local header=radio..(active and label or radio~='' and ': ' or '')
+            local address=''
+            if name=='d' and department and department~='' and
+                ((setting.my_tag_dep or '')~='' or (setting.alien_tag_dep or '')~='') then
+                address=u8:decode(department):sub(4)
+                if body:sub(1,#address)==address then body=body:sub(#address+1) end
+            end
+            if header~='' and body:sub(1,#header)~=header then
+                if active and radio~='' and body:sub(1,#label)==label then body=body:sub(#label+1) end
+                body=header..body
+            end
+            body=address..body
         end
+    elseif text:sub(1,1)=='/' then return
+    elseif accent.func then
+        if faces[text] then return end
+        if accent.text~='' then body='['..u8:decode(accent.text)..' \224\234\246\229\237\242]: '..body end
+    end
+    if setting.chat_corrector and correct then body=chat.correct(body) end
+    local changed=prefix..body
+    local parts
+    if setting.wrap_text_chat.func then
+        local room=chat.limit(setting.wrap_text_chat.num_char)-#prefix
+        local split,result=chat.split(body,room)
+        if split then parts=result end
+    end
+    local hasAuto=auto and auto:find('%S')
+    local needed=(parts and #parts-1 or 0)+(hasAuto and 1 or 0)
+    if needed+#chat.queue>100 then
+        if chat.warn then chat.warn() end
+        return false
+    end
+    if hasAuto then enqueue(u8:decode(auto),2) end
+    if parts then
+        for i=2,#parts do enqueue(prefix..parts[i],command and 2 or 2.2) end
+        changed=prefix..parts[1]
     end
     if changed~=text then return {changed} end
 end
 
-function chat.pump(now)
-    chat.clock=now
-    if type(isSampAvailable)=='function' and not isSampAvailable() then chat.queue={};return end
-    if #chat.queue==0 or now<(chat.nextSend or 0) then return end
+function chat.dispatch(text)
+    if chat.sending then return end
     chat.sending=true
-    local ok,err=pcall(sampSendChat,table.remove(chat.queue,1).text)
+    local ok,err=pcall(chat.send or sampSendChat,text)
     chat.sending=false
-    if chat.queue[1] then chat.nextSend=now+chat.queue[1].delay end
     if not ok then print('[StateHelper Chat] '..tostring(err)) end
 end
+
+function chat.reset()
+    chat.queue,chat.documentDialog,chat.flood,chat.pendingReturn,chat.fallback={},nil,nil,nil,nil
+    chat.lastDocument,chat.nextSend,chat.lastFallback=nil,nil,nil
+end
+
+function chat.pump(now)
+    if (chat.clock and now<chat.clock) or (type(isSampAvailable)=='function' and not isSampAvailable()) then
+        chat.reset();chat.clock=now;return
+    end
+    chat.clock=now
+    if #chat.queue==0 or now<(chat.nextSend or 0) then return end
+    chat.dispatch(table.remove(chat.queue,1).text)
+    if chat.queue[1] then chat.nextSend=now+chat.queue[1].delay end
+end
+
 
 local filters={
     {1,'Скрыть частые подсказки сервера'},
@@ -22569,7 +24161,7 @@ function chat.draw(ctx,card)
         if wrap.func then
             local value,done=gui.InputText({513,y+11},64,tostring(wrap.num_char),'chatWrap',4,'Число','num')
             if done or imgui.IsItemDeactivatedAfterEdit() then
-                wrap.num_char=tostring(math.max(32,math.min(128,tonumber(value) or 128)))
+                wrap.num_char=tostring(chat.limit(value))
                 save()
             elseif value~=wrap.num_char then wrap.num_char=value end
         else
@@ -23022,7 +24614,7 @@ function features.commandConflict(name,setting,commands,ownFormation)
             if name==tostring(custom):lower() then return true end
         end
         local accept=setting.police_settings and setting.police_settings.su_accept
-        if accept and accept.func and name==tostring(accept.cmd or ''):lower() then return true end
+        if accept and (accept.func or ((tonumber(setting.rank) or 0)>4 and setting.org>=11 and setting.org<=15)) and name==tostring(accept.cmd or ''):lower() then return true end
     end
     for _,other in ipairs(setting.command_tabs or {}) do if tostring(other):lower()==name then return true end end
     for _,row in ipairs(commands or {}) do if tostring(row.cmd or ''):lower()==name then return true end end
@@ -23460,6 +25052,71 @@ local function sameScenario(row, template)
     return true
 end
 
+function features.orgGroup(org)
+    return org<=4 and 'hospital' or org==5 and 'driving_school' or org==6 and 'government'
+        or org<=8 and 'army' or org==9 and 'fire_department' or org==10 and 'jail' or org<=15 and 'police' or 'smi'
+end
+function features.profileValid(data,count)
+    if type(data)~='table' or not integerIn(count,0,10000) or arrayLength(data[1],10000)~=count then return false end
+    local folders=categories(data[2])
+    if not folders then return false end
+    local names,ids=commandCounts(data[1])
+    for _,row in ipairs(data[1]) do
+        if not validateCommand(row,folders) or names[row.cmd:lower()]~=1 or not commandUid(row.UID) or ids[row.UID]~=1 then return false end
+    end
+    return true
+end
+function features.orgCommands(catalog,previous,oldOrg,nextSettings,api)
+    local nextOrg=nextSettings.org
+    local group=features.orgGroup(nextOrg)
+    local out=features.copy(previous)
+    local templates={}
+    for _,g in ipairs(catalog) do
+        templates[g.id]={}
+        for _,template in ipairs(g.templates) do
+            if type(template)=='table' and type(template.cmd)=='string' then templates[g.id][template.cmd:lower()]=template end
+        end
+    end
+    if not templates[group] then return end
+    local freed={}
+    local function stock(row)
+        local id=row.neo_catalog_group
+        if not id or id=='all' or (id==group and id~='smi') then return false end
+        local template=templates[id] and templates[id][row.cmd:lower()]
+        if not template or row.neo_catalog_uid~=template.UID then return false end
+        local folder=template.folder<=#out[2] and template.folder or math.min(3,#out[2])
+        local refs=features.importOptions({template},{},{},folder,100000,
+            {categories=out[2],group=id,organization=oldOrg,dialogAPI=api})
+        if not refs[1] then return false end
+        refs[1].UID=row.UID
+        return sameValue(row,refs[1])
+    end
+    for i=#out[1],1,-1 do
+        local row=out[1][i]
+        if stock(row) then freed[row.cmd:lower()]=true;table.remove(out[1],i) end
+    end
+    local reserved={'sh','shscale','shdiag','shfastdebug','shmodules','shsmi','shefir','shefire','stop','me','do','todo','time','stats','members','r','s','f','d','fast','ts'}
+    for _,v in pairs(nextSettings.roleplay_commands or {}) do reserved[#reserved+1]=v end
+    for _,v in pairs(nextSettings.command_tabs or {}) do reserved[#reserved+1]=v end
+    for _,v in ipairs(nextSettings.shp or {}) do reserved[#reserved+1]=v.cmd end
+    for _,v in ipairs((nextSettings.neoFormation or {}).list or {}) do reserved[#reserved+1]=v.cmd end
+    reserved[#reserved+1]=nextSettings.cmd_open_win
+    local function occupied(name)
+        return not freed[name] and api.flag('sampIsChatCommandDefined',name)
+    end
+    for _,g in ipairs(catalog) do
+        if g.id==group or g.id=='all' then
+            for _,template in ipairs(g.templates) do
+                if not validateCommand(template) then return end
+                local folder=template.folder<=#out[2] and template.folder or math.min(3,#out[2])
+                local rows=features.importOptions({template},out[1],reserved,folder,100000+#out[1],
+                    {categories=out[2],group=g.id,organization=nextOrg,dialogAPI=api,isCommandDefined=occupied})
+                if rows[1] then out[1][#out[1]+1]=rows[1] end
+            end
+        end
+    end
+    if features.profileValid(out,#out[1]) then return out end
+end
 function features.migrateRoleplays(catalog, existing, organization)
     local report = {changes = {}, updated = {}, preserved = {}}
     local org = tonumber(organization)
@@ -23596,7 +25253,7 @@ function features.radialSlot(x, y, inner, outer, count)
     if distance < inner * inner then return 0 end
     if distance > outer * outer then return nil end
     local step = 2 * math.pi / count
-    return math.floor(((math.atan2(y, x) + math.pi / 2 + step / 2) % (math.pi * 2)) / step) + 1
+    return math.floor(((math.atan2(y, x) + math.pi / 2) % (math.pi * 2)) / step) + 1
 end
 
 function features.newTapGesture()
@@ -23725,23 +25382,36 @@ function M.stop(silent)
     M.run=nil
 end
 function M.start(s,f,server)
-    if M.job then M.job=nil;notice('Очередь команд остановлена.') end
+    if M.fetching then notice('Дождитесь загрузки состава или остановите её.');return false end
     if not M.cfg(s).func then return false end
     if M.run then notice('Строй уже запущен. Остановить: кнопка «Остановить».');return false end
     local acts={}
     for i,a in ipairs(f.actions or {}) do
         acts[i]={}
-        for line in tostring(a.text or ''):gmatch('[^\r\n]+') do
-            line=line:match('^%s*(.-)%s*$')
-            if line~='' then acts[i][#acts[i]+1]=line end
+        local row=0
+        for line in (tostring(a.text or ''):gsub('\r\n','\n'):gsub('\r','\n')..'\n'):gmatch('(.-)\n') do
+            row=row+1
+            line=line:match('^ *(.-) *$')
+            if line~='' then
+                local ok,msg=pcall(function()return u8:decode(line)end)
+                local reason
+                if not ok or type(msg)~='string' or msg=='' then reason='ошибка кодировки'
+                elseif msg:find('[%c]') then reason='уберите управляющие символы'
+                elseif #msg>144 then reason=('%d байт при лимите 144'):format(#msg) end
+                if reason then notice(('Действие %d, строка %d. %s.'):format(i,row,reason));return false end
+                acts[i][#acts[i]+1]=msg
+            end
         end
+        if #acts[i]==0 then notice(('Заполните действие %d или удалите его.'):format(i));return false end
     end
-    if not acts[1] or #acts[1]==0 then
+    if not acts[1] then
         notice('В первом действии строя нет текста. Откройте меню строя и заполните его.')
         return false
     end
     local timers={}
     for i=1,#acts-1 do timers[i]=math.max(0,math.min(5999,tonumber(f.timers and f.timers[i]) or 0)) end
+    if M.job then notice('Завершите очередь команд перед запуском строя.');return false end
+    if M.online==false then notice('Для запуска строя подключитесь к серверу.');return false end
     M.pending=nil
     M.run={id=f.id,name=f.name~='' and f.name or u8'\209\242\240\238\233',acts=acts,timers=timers,step=1,line=1,phase='send',nextAt=0,server=server,org=s.org}
     M.marks[f.id]={}
@@ -23750,10 +25420,13 @@ function M.start(s,f,server)
 end
 function M.confirm()
     local r=M.run
-    if r and r.phase=='wait' then r.step,r.line,r.phase,r.nextAt=r.step+1,1,'send',0 end
+    if not r or r.phase~='wait' or M.moving or M.fetching or M.job then return false end
+    if (M.clock or 0)<(r.confirmAt or 0) or (M.blocked and M.blocked()) then return false end
+    r.step,r.line,r.phase,r.nextAt=r.step+1,1,'send',0
+    return true
 end
 local function waiting(r,expired)
-    r.expired,r.phase=expired,'wait'
+    r.expired,r.phase,r.confirmAt=expired,'wait',(M.clock or 0)+.3
     notice((expired and 'Таймер истек, приступить ' or 'Приступить ')..ord(r.step+1)..'?',true)
     notice('Нажмите {23E64A}«Продолжить»{FFFFFF}, чтобы подтвердить.',true)
 end
@@ -23766,7 +25439,7 @@ function M.tick(s,now,server,available)
     if r.phase~='send' or now<r.nextAt then return end
     local line=r.acts[r.step][r.line]
     if line then
-        local text=u8:decode(line)
+        local text=line
         if #text>144 or text:find('[%c]') then M.stop(true);notice('Строй остановлен из-за ошибки.');print('[StateHelper Formation] Invalid message');return end
         local ok,err=pcall(sampSendChat,text)
         if not ok or err==false then M.stop(true);notice('Строй остановлен из-за ошибки.');print(tostring(err));return end
@@ -23813,6 +25486,7 @@ local function sendCef(str)
     end)
     raknetDeleteBitStream(bs)
     if not ok then error(err) end
+M.sendDocumentEvent=sendCef
 end
 local function phone_mb_plain(s)
 	return (tostring(s or ''):gsub('{%x+}', ''):match('^%s*(.-)%s*$')) or ''
@@ -24005,6 +25679,7 @@ local function phone_mb_on_dialog(id, style, title, text)
 		return false
 	end
 end
+M.matchOrg=phone_mb_match_org
 function sh_audit.members_page_rows(text)
 	local rows = {}
 	for line in text:gmatch('[^\r\n]+') do rows[#rows + 1] = line end
@@ -24030,25 +25705,34 @@ function stroi.members_dialog(id, style, title, text, respond)
 		if respond then respond(button, row) else sampSendDialogResponse(id, button, row, '') end
 	end
 	print(('[SH][stroi] Roster dialog received: id=%d style=%d'):format(id, style))
-	read.deadline = math.min(read.hard_deadline, os.time() + 12)
+	read.deadline = math.min(read.hard_deadline, os.time() + 15)
 	-- The game indexes the actual nonempty roster lines, omitting the table header.
-	local lines = sh_audit.members_page_rows(text)
+	local sourceOrg=phone_mb_match_org(plain_title)
+    if sourceOrg and sourceOrg~=M.org then
+        stroi.want=false
+        notice('Организация в /members не совпадает с выбранной. Проверьте профиль.')
+        reply(0,0)
+        return false
+    end
+    local lines = sh_audit.members_page_rows(text)
 	local next_row = sh_audit.members_next_page_row(lines, (id == 2015 or style == 5) and 1 or 0)
 	local page = table.concat(lines, '\n')
 	if read.server ~= native.serverKey() then read.error = '\207\238\228\234\235\254\247\229\237\232\229 \232\231\236\229\237\232\235\238\241\252.'; stroi.want = false; return false end
-	if read.pages[page] then read.error = '\209\229\240\226\229\240 \239\238\226\242\238\240\232\235 \241\242\240\224\237\232\246\243 \241\238\241\242\224\226\224.'; stroi.want = false; return false end
+	if read.pages[page] then reply(0,0);read.error = '\209\229\240\226\229\240 \239\238\226\242\238\240\232\235 \241\242\240\224\237\232\246\243 \241\238\241\242\224\226\224.'; stroi.want = false; return false end
 	read.pages[page] = true
 	read.page_count = read.page_count + 1
-	if read.page_count > 30 then read.error = '\209\235\232\248\234\238\236 \236\237\238\227\238 \241\242\240\224\237\232\246 \241\238\241\242\224\226\224.'; stroi.want = false; return false end
+	if read.page_count > 30 then reply(0,0);read.error = '\209\235\232\248\234\238\236 \236\237\238\227\238 \241\242\240\224\237\232\246 \241\238\241\242\224\226\224.'; stroi.want = false; return false end
 	for _, line in ipairs(lines) do
 		local plain = phone_mb_plain(line)
 		local nick, pid = plain:match('([A-Za-z][A-Za-z0-9_]+)%s*%((%d+)%)')
 		if nick then
-			local rank = tonumber(plain:match('\t[^\t]- %((%d+)%)')) or tonumber(plain:match('\t[^\t]-%((%d+)%)'))
+            local parsed=M.parseMember and M.parseMember(line)
+            local rank=parsed and parsed.rank.count or tonumber(plain:match('\t[^\t]- %((%d+)%)')) or tonumber(plain:match('\t[^\t]-%((%d+)%)'))
 			if not rank or rank < 1 then read.error = '\205\229 \240\224\241\239\238\231\237\224\237 \240\224\237\227 \241\238\242\240\243\228\237\232\234\224.' else
 				if not read.seen[nick] then
 					read.seen[nick] = true
-					read.list[#read.list + 1] = {nick = nick, id = tonumber(pid), rank = {count = rank}, afk = 0}
+					read.list[#read.list + 1] = {nick = nick, id = tonumber(pid), rank = {count = rank},
+                        afk = parsed and parsed.afk or tonumber(plain:match('%s%d+%s+%((%d+)%s+')) or tonumber(plain:match('[Aa][Ff][Kk]%s*:?%s*(%d+)')) or 0}
 				end
 			end
 		end
@@ -24067,6 +25751,7 @@ function stroi.members_dialog(id, style, title, text, respond)
 		if not read.error then
 			stroi.own_members, stroi.own_updated, stroi.own_org = read.list, now, tonumber(setting.org)
 			stroi.own_server = read.server
+            M.cacheRows(read.list,total,read.server,M.org,now)
 		end
 	end
 	return false
@@ -24161,29 +25846,72 @@ function stroi.ask_msgs(targets, mode)
 end
 
 
-function M.cancelWork()
+function M.cancelFetch()
     phone_mb_stop()
-    M.fetching,M.read_members,M.want,M.job,M.pending,M.other=nil,nil,false,nil,nil,nil
+    M.fetching,M.read_members,M.want,M.pending,M.other,M.deferred=nil,nil,false,nil,nil,nil
+end
+function M.cancelWork()
+    M.cancelFetch()
+    M.job=nil
 end
 function M.dialog(id,style,title,text)
     if native.serverKey()~=M.server or tonumber(setting.org)~=M.org then M.cancelWork();return end
     if M.want then return M.members_dialog(id,style,title,text) end
     return phone_mb_on_dialog(id,style,title,text)
 end
-local function refresh(c,f)
+function M.cacheRows(rows,total,server,org,stamp,title)
+    M.cache=nil
+    if title and (phone_mb_match_org(title) or org)~=org then return end
+    if not native or not M.online or server~=M.server or org~=M.org or not total or total~=#rows then return end
+    local copy,seen={},{}
+    for _,v in ipairs(rows) do
+        local rank=tonumber(v.rank and v.rank.count)
+        local id=tonumber(v.id)
+        local nick=id and native.nickname(id)
+        if not nick or nick=='' or seen[id] or not rank or rank<=0 or (v.identity or tostring(v.nick):match('([%w_]+)%s*$'))~=nick then return end
+        seen[id]=true
+        copy[#copy+1]={nick=nick,id=id,rank={count=rank},afk=tonumber(v.afk) or 0}
+    end
+    M.cache={org=org,server=server,time=stamp,rows=copy}
+end
+local function ownRequest(force)
+    M.own_members,M.own_updated={},0
+    local cache=M.cache
+    if not force and cache and cache.org==M.org and cache.server==M.server and now>=cache.time and now-cache.time<=25 then
+        local valid=true
+        for _,e in ipairs(cache.rows) do if not M.valid_player(e) then valid=false;break end end
+        if valid then
+            M.own_members,M.own_updated,M.own_server,M.own_org=cache.rows,cache.time,M.server,M.org
+            return
+        end
+    end
+    M.cache=nil
+    M.want=true
+    M.read_members={pages={},page_count=0,list={},seen={},server=M.server,hard_deadline=os.time()+45,deadline=os.time()+15}
+    local ok,res=pcall(sampSendChat,'/members')
+    if not ok or res==false then M.cancelFetch();notice('Ошибка запроса /members.') end
+end
+local function refresh(c,f,force,deadline)
     if M.fetching or M.job then return end
-    if not M.online or c.busy() then notice('Состав недоступен. Проверьте подключение и закройте диалоги.');return end
+    if not M.online then notice('Состав недоступен. Проверьте подключение.');return end
+    if c.busy() or M.run and M.run.phase=='send' then
+        M.fetching=true
+        M.deferred={ctx=c,f=f,deadline=deadline or os.time()+18,force=force}
+        if not deadline then notice('Ожидаю освобождения диалога для загрузки состава.') end
+        return
+    end
     M.fetching,M.pending,M.other=true,nil,{};M.updated=nil;M.rechecked=not M.has_org(f,M.org)
     for _,id in ipairs(f.orgs) do if id~=M.org then M.other[#M.other+1]=id end end
-    if M.has_org(f,M.org) then
-        M.own_updated,M.own_members=0,{}
-        M.want=true
-        M.read_members={pages={},page_count=0,list={},seen={},server=M.server,hard_deadline=os.time()+60,deadline=os.time()+12}
-        local ok,res=pcall(sampSendChat,'/members')
-        if not ok or res==false then M.cancelWork();notice('Ошибка запроса /members.') end
-    end
+    if M.has_org(f,M.org) then ownRequest(force) end
 end
 local function advance()
+    local d=M.deferred
+    if d then
+        M.fetching,M.deferred=nil,nil
+        if os.time()>=d.deadline then notice('Состав занят. Закройте диалог и нажмите «Обновить».');return end
+        refresh(d.ctx,d.f,d.force,d.deadline)
+        return
+    end
     local r=M.read_members
     if M.want and os.time()>=r.deadline then M.want=false;notice('Нет ответа на /members.') end
     if M.want then return end
@@ -24202,15 +25930,11 @@ local function advance()
         if ok then phone_mb_start_for_orgs(ids)
         else notice('Телефон игры недоступен. Добавьте участников других фракций по ID.') end
     end
-    if phone_mb.active and now-phone_mb.phase_at>20 then phone_mb_stop();notice('Телефон не ответил вовремя.') end
+    if phone_mb.active and (now-phone_mb.phase_at>20 or now-phone_mb.started_at>25+25*#(phone_mb.queue or {})) then phone_mb_stop();notice('Телефон не ответил вовремя.') end
     if not phone_mb.active then
         if M.other==nil and M.own_org==M.org and M.own_updated>0 and now-M.own_updated>60 and not M.rechecked then
             M.rechecked=true
-            M.own_updated,M.own_members=0,{}
-            M.want=true
-            M.read_members={pages={},page_count=0,list={},seen={},server=M.server,hard_deadline=os.time()+60,deadline=os.time()+12}
-            local ok,res=pcall(sampSendChat,'/members')
-            if not ok or res==false then M.cancelWork() end
+            ownRequest(true)
             return
         end
         M.fetching=false;M.updated=now
@@ -24243,7 +25967,7 @@ local function dispatch(j)
             and M.own_server==M.server and M.own_org==M.org and M.own_updated==m.snapshot
             and now-m.snapshot<=120 and M.valid_player(e) and (M.marks[j.f.id] or {})[e.nick]=='a'
     else
-        for _,e in ipairs(m.groups[i]) do if not M.valid_player(e) then valid=false end end
+        for _,e in ipairs(m.groups[i]) do if not M.valid_player(e) or (M.marks[j.f.id] or {})[e.nick]=='p' then valid=false end end
     end
     if valid then
         local ok,res=pcall(sampSendChat,m[i])
@@ -24254,10 +25978,11 @@ local function dispatch(j)
     if i>=#m then M.job=nil;notice(('Отправлено: %d. Пропущено: %d.'):format(j.sent,#m-j.sent)) end
 end
 function M.pump(s,t,server,n)
-    setting,now,native=s,t,n
+    setting,now,native,M.clock=s,t,n,t
     local online=server~='' and n.flag('isSampAvailable') and (not n.has('sampIsLocalPlayerSpawned') or n.flag('sampIsLocalPlayerSpawned'))
     if M.server~=server or M.org~=tonumber(s.org) or M.online~=online or M.config~=s.stroi then
         M.cancelWork();M.stop(true)
+        M.cache=nil
         M.server,M.org,M.online,M.config=server,tonumber(s.org),online,s.stroi
         M.ext,M.marks,M.own_members,M.own_updated,phone_mb.by_org,M.updated={},{},{},0,{},nil
         M.screen,M.selected='list',nil
@@ -24266,15 +25991,35 @@ function M.pump(s,t,server,n)
         if M.fetching or M.job or M.pending then M.cancelWork() end
         return
     end
-    if M.fetching then advance() end
+    if M.fetching then
+        local ok,err=pcall(advance)
+        if not ok then M.cancelFetch();notice('Ошибка обновления состава. Повторите попытку.');print(tostring(err)) end
+    end
     if M.pending and t>=M.pending.untilAt then M.pending=nil end
     if M.job then dispatch(M.job) end
 end
-local function people(c,f,back)
+local function people(c,f,back,chosen)
+    if M.job and M.job.f~=f then notice('Сначала завершите очередь другого строя.');return end
     M.selected,M.filter,M.addId,M.rosterReturn,M.pending=f,'all','',back,nil
-    if #f.orgs==0 and M.org and M.org>=1 and M.org<=18 and M.org~=15 then f.orgs={M.org};c.save() end
+    if not chosen and not M.job then
+        if not M.org or M.org<1 or M.org>18 or M.org==15 then
+            M.screen='orgs';M.fromRoster=true;return
+        end
+        if #f.orgs~=1 or f.orgs[1]~=M.org then f.orgs={M.org};c.save() end
+    end
     if #f.orgs==0 then M.screen='orgs';M.fromRoster=true;return end
     M.screen='roster';refresh(c,f)
+end
+function M.leave(s,save)
+    M.cancelFetch()
+    M.touch,M.tip,M.hold=nil,nil,nil
+    local f=M.selected
+    if f and blank(f) and not (M.run and M.run.id==f.id) then
+        for i,row in ipairs(M.cfg(s).list) do
+            if row==f then table.remove(s.stroi.list,i);M.ext[f.id],M.marks[f.id]=nil,nil;save();break end
+        end
+    end
+    M.selected,M.screen,M.listDelete,M.editCmd,M.fromRoster=nil,'list',nil,nil,nil
 end
 
 function M.draw(c)
@@ -24303,9 +26048,32 @@ function M.draw(c)
     local function center(cx,y,value,font,color)
         text(cx-width(value,font)/2,y,value,font,color)
     end
+    local hints={
+        warn='Выговор отсутствующим своей фракции. Подтвердите вторым нажатием за 4 секунды.',
+        fire='Увольнение отсутствующих своей фракции. Требуется повторное нажатие.',
+        ask='Спросить в рацию об отсутствующих или, если их нет, о неотмеченных.',
+        auto='Отметить присутствующих в радиусе 40 метров.',reset='Снять отметки посещаемости.',
+        formationPeople='Открыть состав строя.',formationEdit='Изменить сценарий.',
+        formationListDelete='Чтобы удалить строй, нажмите дважды за 3 секунды.',
+        formationDelAction='Удалить действие и связанный интервал.',
+        formationRun='Запустить или остановить строй.',orgs_edit='Выбрать фракции для состава.'
+    }
     local function button(id,x,y,w,h,label,glyph,kind)
         ui.SetCursorPos(ui.ImVec2(x,y));local hit=ui.InvisibleButton('##'..id,ui.ImVec2(w,h))
         local active=ui.IsItemActive()
+        local hint=hints[id:match('^%D+')]
+        if hint then
+            if active then
+                if M.touch~=id then M.touch,M.touchAt=id,ui.GetTime() end
+                if ui.GetTime()-M.touchAt>=.55 then
+                    M.tip=id
+                    ui.SetTooltip(hint)
+                end
+            elseif M.touch==id then
+                if M.tip==id then hit=false end
+                M.touch,M.tip=nil,nil
+            end
+        end
         local bg=kind=='accent' and accent or kind=='danger' and ui.ImVec4(.48,.15,.17,1) or cl.bg
         if active then bg=mix(bg,accent,.30) end
         if kind~='ghost' or active then g.Draw({x,y},{w,h},bg,5,15) end
@@ -24329,7 +26097,7 @@ function M.draw(c)
         return hit
     end
     local function actionButton(id,x,y,w,h,glyph)
-        return button(id,x,y,w,h,nil,glyph,'soft')
+        return button(id,x,y,w,h,nil,glyph,id:find('formationDelAction',1,true) and 'ghost' or 'soft')
     end
 
     if not cfg.func then M.screen='list';M.selected=nil;M.listDelete=nil end
@@ -24386,9 +26154,6 @@ function M.draw(c)
         ui.BeginChild('##formationList',ui.ImVec2(618,222),false,ui.WindowFlags.NoScrollWithMouse)
         c.scroll('##formationList')
         local y=12
-        local function fitted(value,face,maxWidth)
-            ui.PushFont(face);local result=ui.fitText(value,maxWidth);ui.PopFont();return result
-        end
         for i,f in ipairs(cfg.list) do
             local total=0
             for _,sec in ipairs(f.timers) do total=total+sec end
@@ -24399,28 +26164,30 @@ function M.draw(c)
             g.DrawCircle({54,y+37},19,alpha(accent,.16))
             center(54,y+28,c.fa.USERS,c.iconFont,accent)
             local title=f.name~='' and f.name or ('Строй '..i)
-            text(86,y+13,fitted(title,c.bold[1],254),c.bold[1],cl.text)
-            local summary=string.format('Действий: %d · Таймеров: %d · %02d:%02d',#f.actions,#f.timers,math.floor(total/60),total%60)
+            ui.SetCursorPos(ui.ImVec2(86,y+13));ui.PushFont(c.bold[1],18)
+            ui.TextUnformatted(ui.fitText(title,254));ui.PopFont()
+            local summary=string.format('Действий: %d  ·  Таймеров: %d  ·  %02d:%02d',#f.actions,#f.timers,math.floor(total/60),total%60)
             if f.cmd~='' then summary=summary..'  /'..f.cmd end
-            ui.PushFont(small,12)
-            ui.SetCursorPos(ui.ImVec2(86,y+42))
-            ui.TextColored(muted,ui.fitText(summary,246))
+            ui.PushFont(small,15)
+            ui.SetCursorPos(ui.ImVec2(86,y+41))
+            ui.TextColored(muted,ui.fitText(summary,256))
             ui.PopFont()
             local by=y+20
-            if button('formationRun'..i,336,by,112,34,running and 'Стоп' or 'Запуск',running and c.fa.STOP or c.fa.PLAY,running and 'soft' or 'accent') then
+            if button('formationRun'..i,350,by,112,34,running and 'Стоп' or 'Запуск',running and c.fa.STOP or c.fa.PLAY,running and 'soft' or 'accent') then
                 if running then M.stop()
                 else M.start(s,f,c.server()) end
             end
-            if button('formationPeople'..i,456,by,34,34,nil,c.fa.USER,'soft') then
+            if button('formationPeople'..i,470,by,34,34,nil,c.fa.USER,'soft') then
                 M.listDelete=nil;people(c,f,'list');ui.EndChild();return
             end
-            if #f.orgs>0 then g.DrawCircle({485,by+5},4,accent) end
-            if button('formationEdit'..i,498,by,34,34,nil,c.fa.PEN,'soft') then
+            if #f.orgs>0 then g.DrawCircle({499,by+5},4,accent) end
+            if button('formationEdit'..i,512,by,34,34,nil,c.fa.PEN,'soft') then
                 M.selected,M.screen,M.resetScroll=f,'edit',true;M.listDelete=nil;ui.EndChild();return
             end
             local confirming=M.listDelete==f.id and ui.GetTime()-(M.listDeleteTime or 0)<3
-            if button('formationListDelete'..i,540,by,34,34,nil,c.fa.TRASH,confirming and 'danger' or 'soft') then
+            if button('formationListDelete'..i,554,by,34,34,nil,c.fa.TRASH,confirming and 'danger' or 'soft') then
                 if confirming then
+                    if M.job and M.job.f==f then M.job=nil end
                     table.remove(cfg.list,i);M.ext[f.id],M.marks[f.id]=nil,nil
                     if running then M.stop() end
                     M.listDelete=nil;c.save();break
@@ -24434,14 +26201,7 @@ function M.draw(c)
     end
     local f=M.selected
     if not f then M.screen='list';return end
-    local function leave()
-        if blank(f) then
-            for i,row in ipairs(cfg.list) do if row==f then table.remove(cfg.list,i);break end end
-            M.ext[f.id],M.marks[f.id]=nil,nil;c.save()
-        end
-        M.screen,M.selected,M.deleting='list',nil,nil
-    end
-
+    local function leave() M.leave(s,c.save) end
 
     if M.screen=='roster' or M.screen=='orgs' then
         local imgui,gui,fa,bold_font=ui,g,c.fa,c.bold
@@ -24463,10 +26223,11 @@ function M.draw(c)
             return hit and not disabled,false
         end
         function stroi.back()
-            M.cancelWork();view.screen=M.rosterReturn or 'edit';M.resetScroll=true
+            M.cancelFetch();view.screen=M.rosterReturn or 'edit';M.resetScroll=true
+            if view.screen=='list' then M.selected=nil end
         end
         function stroi.open_roster()
-            people(c,f,M.rosterReturn or 'edit');view.screen=M.screen;view.filter='all'
+            people(c,f,M.rosterReturn or 'edit',true);view.screen=M.screen;view.filter='all'
         end
         function stroi.start()M.start(s,f,c.server()) end
         function stroi.job_stop()M.job=nil end
@@ -24487,7 +26248,7 @@ function M.draw(c)
                 local a,b,d=c.position(e.id)
                 if x and a and (a-x)^2+(b-y)^2+(d-z)^2<=1600 and marks[e.nick]~='p' then marks[e.nick]='p';n=n+1 end
             end
-            M.pending=nil;notice('Отмечено: '..n)
+            M.pending=nil;notice(x and ('Отмечено: '..n) or 'Координаты недоступны. Повторите после появления игрока.')
         end
 function stroi.toggle_org(f, o)
 	if stroi.ui.fetching then return end
@@ -24616,8 +26377,8 @@ function stroi.draw_roster(W, H)
 	end
 	local ce, he = stroi.btn('orgs_edit', cx, 50, 26, 26, nil, fa.PEN, 'ghost')
 
-	if ce then ui.screen = 'orgs' return end
-	local info = ui.fetching and '\199\224\227\240\243\231\234\224...' or (own and (stroi.own_updated > 0 and ('\194\224\248 \241\238\241\242\224\226: ' .. math.floor(now - stroi.own_updated) .. ' \241\229\234') or '\194\224\248 \241\238\241\242\224\226 \237\229 \239\238\235\243\247\229\237') or (ui.updated > 0 and ('\206\225\237\238\226\235\229\237\238 ' .. (now - ui.updated) .. ' \241\229\234 \237\224\231\224\228') or '\205\224\230\236\232\242\229 \238\225\237\238\226\232\242\252'))
+	if ce and not M.job then ui.screen = 'orgs' return end
+	local info = ui.fetching and '\199\224\227\240\243\231\234\224...' or (own and (stroi.own_updated > 0 and ('\194\224\248 \241\238\241\242\224\226: ' .. math.max(0,math.floor(now - stroi.own_updated)) .. ' \241\229\234') or '\194\224\248 \241\238\241\242\224\226 \237\229 \239\238\235\243\247\229\237') or (ui.updated > 0 and ('\206\225\237\238\226\235\229\237\238 ' .. math.max(0,math.floor(now - ui.updated)) .. ' \241\229\234 \237\224\231\224\228') or '\205\224\230\236\232\242\229 \238\225\237\238\226\232\242\252'))
 	stroi.tu(W - 16 - stroi.tw(u8(info), bold_font[4]), 56, u8(info), bold_font[4], muted)
 	--> \244\232\235\252\242\240
 	local segs = {{'all', '\194\241\229', '\194\241\229', #list}, {'p', '\207\240\232\241\243\242\241\242\226\243\254\242', '\207\240\232\241\243\242\241\242\226.', cp}, {'a', '\206\242\241\243\242\241\242\226\243\254\242', '\206\242\241\243\242\241\242\226.', ca}, {'n', '\205\229 \238\242\236\229\247\229\237\251', '\205\229 \238\242\236\229\247.', cn}}
@@ -24718,7 +26479,7 @@ function stroi.draw_roster(W, H)
 				local cm = imgui.InvisibleButton(u8'##stroi_md' .. md[1], imgui.ImVec2(81, 26))
 				local sel = f.ask_mode == md[1]
 				gui.Draw({bx, 286}, {81, 26}, sel and cl.def or cl.bg, 7, 15)
-				stroi.ctext(bx + 40.5, 291, md[2], bold_font[4], sel and stroi.on_acc() or nil)
+				stroi.ctext(bx + 40.5, 291, u8(md[2]), bold_font[4], sel and stroi.on_acc() or nil)
 				if cm and not sel then
 					f.ask_mode = md[1]
 					stroi.touch()
@@ -24745,15 +26506,16 @@ end
         elseif roster then
             center(301,10,'Состав строя',c.bold[1])
             if button('formationRefresh',477,6,113,26,M.fetching and 'Стоп' or 'Обновить',M.fetching and fa.STOP or fa.ARROWS_ROTATE,'soft') then
-                if M.fetching then M.cancelWork() else refresh(c,f) end
+                if M.fetching then M.cancelFetch() elseif M.job then notice('Сначала завершите очередь команд.') else refresh(c,f,true) end
             end
             stroi.draw_roster(602,369)
-            if view.screen=='orgs' then M.cancelWork();M.fromRoster=true end
+            if view.screen=='orgs' then M.cancelFetch();M.fromRoster=true end
         else
             center(301,10,'Выбор фракций',c.bold[1])
             stroi.draw_orgs(602,369)
         end
         M.screen,M.filter,M.addId=view.screen,view.filter,view.add_id
+        if M.screen=='list' then M.selected=nil end
         return
     end
     local function count(value)
@@ -24777,7 +26539,7 @@ end
     text(HX+14,44,'Команда запуска')
     text(HX+150,44,f.cmd~='' and '/'..ui.fitText(f.cmd,196) or 'Не назначена',body,f.cmd=='' and muted or cl.text)
     if button('formationCommand',392,40,150,25,f.cmd=='' and 'Назначить команду' or 'Изменить команду',nil,'soft') then M.editCmd=f end
-    text(HX+14,78,'Участники')
+    text(HX+14,78,'Состав строя')
     if button('formationRoster',280,74,130,25,'Участники',c.fa.USER,'soft') then people(c,f,'edit') end
     if button('formationOrgs',420,74,134,25,'Фракции ('..#f.orgs..')',nil,'soft') then M.fromRoster=false;M.rosterReturn='edit';M.screen='orgs' end
     local AH,TH,AW=120,82,510
@@ -24822,16 +26584,16 @@ end
                 elseif M.hold==i..id then M.hold=nil end
             end
             spin('mDec',x,c.fa.ANGLE_LEFT,-60)
-            center(x+49,py+16,string.format('%02d',math.floor(t/60)),large)
-            spin('mInc',x+72,c.fa.ANGLE_RIGHT,60)
-            center(x+110,py+16,':',large,alpha(cl.text,.6))
-            spin('sDec',x+122,c.fa.ANGLE_LEFT,-1)
-            center(x+171,py+16,string.format('%02d',t%60),large)
-            spin('sInc',x+194,c.fa.ANGLE_RIGHT,1)
+            center(x+46,py+16,string.format('%02d',math.floor(t/60)),large)
+            spin('mInc',x+66,c.fa.ANGLE_RIGHT,60)
+            center(x+104,py+16,':',large,alpha(cl.text,.6))
+            spin('sDec',x+116,c.fa.ANGLE_LEFT,-1)
+            center(x+162,py+16,string.format('%02d',t%60),large)
+            spin('sInc',x+182,c.fa.ANGLE_RIGHT,1)
             if d~=0 then f.timers[i]=math.max(0,math.min(5999,t+d));c.save() end
             local pw=math.floor((AW-32)/5)
             for k,v in ipairs({30,60,120,300,600}) do
-                if button('formationPreset'..f.id..'_'..i..'_'..k,56+(k-1)*pw,py+54,pw-4,22,string.format('%02d:%02d',math.floor(v/60),v%60),nil,t==v and 'accent' or 'soft') then
+                if button('formationPreset'..f.id..'_'..i..'_'..k,56+(k-1)*pw,py+54,pw-4,20,string.format('%02d:%02d',math.floor(v/60),v%60),nil,t==v and 'accent' or 'soft') then
                     f.timers[i]=v;c.save()
                 end
             end
@@ -25124,6 +26886,19 @@ local function normalizeStats(s)
     end
     local all=math.floor(seconds(t.all))
     if t.all~=all then t.all=all;changed=true end
+    -- Only the retained daily history distinguishes AFK from active time.
+    if not finite(t.clean_all) or t.clean_all<0 then
+        local clean,known,first=0,0,nil
+        for i=1,10 do
+            local active,idle=t.cl[i],t.afk[i]
+            clean=clean+active
+            known=known+active+idle
+            if t.date_week[i]~='' then first=t.date_week[i] end
+        end
+        t.clean_all=clean
+        if all>known then t.clean_since=first or (dateStamp(t.today) and t.today or 'unknown') end
+        changed=true
+    end
     if type(s.position_stat)~='table'then s.position_stat={};changed=true end
     return changed
 end
@@ -25132,7 +26907,7 @@ function H.initialize(s)
     for _,name in ipairs({'stat_norm','stat_on_screen'}) do
         if type(s[name])~='table' then s[name]={};changed=true end
     end
-    local defaults={enabled=false,hours=4,period='day',include_afk=false,notify=false,notified_key=''}
+    local defaults={enabled=false,hours=4,period='day',include_afk=false,notify=true,notified_key=''}
     for key,value in pairs(defaults) do
         if type(s.stat_norm[key])~=type(value) or (type(value)=='number' and not finite(s.stat_norm[key])) then
             s.stat_norm[key]=value;changed=true
@@ -25142,7 +26917,7 @@ function H.initialize(s)
     local hours=math.max(.5,math.min(n.period=='week' and 168 or 24,math.floor(n.hours*2+.5)/2))
     if hours~=n.hours then n.hours=hours;changed=true end
     if n.period~='day' and n.period~='week' then n.period='day';changed=true end
-    if #n.notified_key>32 then n.notified_key='';changed=true end
+    if #n.notified_key>48 then n.notified_key='';changed=true end
     if type(s.stat_on_screen.norm)~='boolean' then s.stat_on_screen.norm=false;changed=true end
     return changed
 end
@@ -25151,7 +26926,7 @@ function H.bind(c)
     local function now() return c.now and c.now() or os.time() end
     function M.record(today,session,paused,track)
         local s=c.setting(); local stats=s.stat
-        if type(stats)~='table' then normalizeStats(s);stats=s.stat end
+        if type(stats)~='table' or not finite(stats.clean_all) then normalizeStats(s);stats=s.stat end
         local changed=false
         local new,old=dateStamp(today),dateStamp(stats.today)
         if new and old and new>old then
@@ -25172,6 +26947,7 @@ function H.bind(c)
             stats[key][1]=math.floor(seconds(stats[key][1]))+1
             stats.day[1]=math.floor(seconds(stats.cl[1])+seconds(stats.afk[1]))
             stats.all=math.floor(seconds(stats.all))+1
+            if not paused then stats.clean_all=math.floor(seconds(stats.clean_all))+1 end
             session[key]=math.floor(seconds(session[key]))+1
             session.all=math.floor(seconds(session.cl)+seconds(session.afk))
         end
@@ -25204,14 +26980,24 @@ function H.bind(c)
         return s.stat_norm and s.stat_norm.enabled==true
     end
     function M.normText() return M.normVisible() and M.normData().text or nil end
-    function M.tick()
+    function M.tick(blocked)
         local n=c.setting().stat_norm
         if not n or not n.enabled or not n.notify then return false end
         local data=M.normData()
-        if not data.complete or n.notified_key==data.key then return false end
-        -- Deliver first: if a context callback fails, allow a later retry.
-        if not c.notify('Вы выполнили норму') then return false end
-        n.notified_key=data.key;c.save();return true
+        if not data.complete then
+            if n.notified_key~='' then n.notified_key='';c.save() end
+            M.attemptKey=nil
+            return false
+        end
+        local key=data.key..'|'..math.floor(data.target)..'|'..(n.include_afk and '1' or '0')
+        if n.notified_key==data.key then n.notified_key=key;c.save() end
+        if blocked or n.notified_key==key then return false end
+        local t=now()
+        if M.attemptKey==key and t>=M.attemptTime and t-M.attemptTime<5 then return false end
+        M.attemptKey,M.attemptTime=key,t
+        local ok,sent=pcall(c.notify,'Вы выполнили норму')
+        if not ok or not sent then return false end
+        n.notified_key=key;c.save();return true
     end
     function M.onlineCard(view)
         local s,ui=c.setting(),view.raw or view.imgui
@@ -25413,10 +27199,10 @@ function H.bind(c)
         if fits(72)then
             g.DrawLine({16,top+36},{602,top+36},cl.line)
             text('Период: '..(n.period=='day' and 'день' or 'неделя'),26,top+46,194)
-            if g.Button('День##neoHUDday',{230,top+41},{105,27},n.period=='day'and true or nil)then
+            if g.Button('День##neoHUDday',{230,top+41},{105,27},n.period=='day'and true or nil) and n.period~='day' then
                 n.period='day';n.hours=math.min(n.hours,24);typedValue=nil;n.notified_key='';c.save()
             end
-            if g.Button('Неделя##neoHUDweek',{345,top+41},{105,27},n.period=='week'and true or nil)then
+            if g.Button('Неделя##neoHUDweek',{345,top+41},{105,27},n.period=='week'and true or nil) and n.period~='week' then
                 n.period='week';typedValue=nil;n.notified_key='';c.save()
             end
         end
@@ -26270,6 +28056,9 @@ local members_palette = {
 	{title = 0xFF739AFF, work = 0xFF0048FF},
 
 	{title = 0xFF739AFF, work = 0xFF0048FF},
+    {title=0xFF96E4A9,work=0xFF40C462},
+    {title=0xFF96E4A9,work=0xFF40C462},
+    {title=0xFF96E4A9,work=0xFF40C462},
 
 }
 
@@ -26280,11 +28069,11 @@ function parity.bind(c)
     local owned, inputs = {}, {}
     local rows = {
         {key='stop', label='Остановить отыгровку', default='stop'},
-        {key='continue', label='Продолжить отыгровку', default='continue'},
+        {key='continue', label='Продолжить отыгровку', default='enter'},
     }
     local function value(key)
         local setting = c.setting()
-        return (setting.roleplay_commands or {})[key] or (key == 'stop' and 'stop' or 'continue')
+        return (setting.roleplay_commands or {})[key] or (key == 'stop' and 'stop' or 'enter')
     end
     function M.change(key, name)
         name = tostring(name):lower()
@@ -26311,9 +28100,19 @@ function parity.bind(c)
         return true
     end
     function M.initialize()
+        local cfg=c.setting()
         for _, row in ipairs(rows) do
-            local ok, reason = M.change(row.key, value(row.key))
-            if not ok then c.say(reason .. ': /' .. value(row.key)) end
+            local name=value(row.key)
+            local migrate=row.key=='continue' and not cfg.roleplayEnterMigrated
+            local default=migrate and (name=='continue' or name=='shnext' or name=='enter')
+            local ok,reason=M.change(row.key,default and 'enter' or name)
+            if not ok and default then
+                local fallback=name=='enter' and 'continue' or name
+                ok,reason=M.change(row.key,fallback)
+                if ok then c.say('Команда /enter занята. Для продолжения используйте /'..fallback) end
+            end
+            if not ok then c.say(reason .. ': /' .. name) end
+            if migrate and ok then cfg.roleplayEnterMigrated=true;c.save() end
         end
     end
     function M.draw(view, y)
@@ -26362,7 +28161,8 @@ function parity.bind(c)
         local setting=c.setting()
         local palette=members_palette[tonumber(setting.org)]
         local custom=setting.mb.custom_palette
-        if palette and custom and not custom[key] then return palette[key] end
+        if not custom and setting.mb.color.work~=0xFFFF8C00 then return setting.mb.color[key] end
+        if palette and not (custom and custom[key]) then return palette[key] end
         return setting.mb.color[key]
     end
     function M.interview(view,y)
@@ -26421,9 +28221,9 @@ function parity.bind(c)
         if type(icon) ~= 'string' or not view.font then return 0 end
         local ui = view.imgui
         ui.PushFont(view.font)
-        local width = ui.CalcTextSize(icon).x
+        local z=ui.CalcTextSize(icon);local width,height=z.x,z.y
         ui.PopFont()
-        view.draw(x, y, icon, view.font, view.color)
+        view.draw(x, y+8-height*.5, icon, view.font, view.color)
         return width + 6
     end
     function M.close()
@@ -26440,7 +28240,7 @@ files["neo_playlists"]=function(...)
 -- Local playlist UI for the existing mobile player. No new streaming/search providers.
 local M={}
 local selected,editing,nameDraft,query,confirmDelete,pendingTrack,popupOpen=nil,nil,'','',nil,nil,false
-local colors={{.14,.38,.62,1},{.28,.49,.25,1},{.48,.29,.65,1},{.67,.33,.23,1},{.21,.48,.49,1}}
+local colors={{.56,.22,.10,1},{.14,.38,.62,1},{.28,.49,.25,1},{.48,.29,.65,1},{.67,.33,.23,1},{.21,.48,.49,1},{.55,.19,.37,1},{.31,.32,.46,1}}
 local function validTrack(t)
  return type(t)=='table' and type(t.link)=='string' and #t.link<=4096
   and (t.link:match('^https?://') or t.link:match('^sefon:%d+$'))
@@ -26527,6 +28327,41 @@ local function emptyMusic(c,h,search,caption)
  end
  ui.PopFont();ui.PopStyleColor()
 end
+local trackQuery,removeRequest='',nil
+local function fold(s)
+ return (tostring(s or ''):lower():gsub('\208([\144-\175\129])',function(ch)
+  local n=ch:byte()
+  if n==129 then return '\209\145' end
+  if n<=159 then return '\208'..string.char(n+32) end
+  return '\209'..string.char(n-32)
+ end))
+end
+local function matches(label,q)
+ return not q or q=='' or fold(label):find(fold(q),1,true)~=nil
+end
+local function rowTitle(c,x,y,w,label)
+ local ui=c.imgui
+ ui.PushFont(c.font[3])
+ local short=ui.fitText(label,w)
+ local lines={short}
+ if short~=label then
+  local first=''
+  for ch in label:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+   if ui.CalcTextSize(first..ch).x>w then break end
+   first=first..ch
+  end
+  local prefix=first:match('^(.+%s)%S*$')
+  if prefix and #prefix>#first*.65 then first=prefix end
+  lines={first,ui.fitText(label:sub(#first+1),w)}
+ end
+ for j,line in ipairs(lines) do
+  ui.SetCursorPos(ui.ImVec2(x,y+(#lines==1 and 13 or 3)+(j-1)*19));ui.TextUnformatted(line)
+ end
+ ui.PopFont()
+end
+local function askRemove(t,p)
+ removeRequest={track=t,playlist=p,open=true}
+end
 function M.drawRows(c,rows,kind,height,startY)
  local ui,g=c.imgui,c.gui
  local left,width=144,694
@@ -26536,28 +28371,29 @@ function M.drawRows(c,rows,kind,height,startY)
   if c.scroll then c.scroll('##neoMusicRows'..kind) end
   local y=6
   for i,t in ipairs(rows or {}) do
-   if validTrack(t) then
+   if validTrack(t) and matches(title(c,t),c.filter) then
     local active=c.play.status~='NULL' and c.play.tab==kind and c.play.info and c.play.info.link==t.link
     ui.SetCursorPos(ui.ImVec2(8,y))
-    local clicked=ui.InvisibleButton('##neoPlayRow'..kind..i,ui.ImVec2(540,37))
+    local clicked=ui.InvisibleButton('##neoPlayRow'..kind..i,ui.ImVec2(540,44))
     if active or ui.IsItemHovered() then g.Draw({8,y},{675,37},active and c.cl.bg2 or c.cl.tab,7,15) end
     if clicked then
      if active then c.pause() else c.start(t,i,kind,rows) end
     end
-    text(c,17,y+10,22,tostring(i),nil,ui.ImVec4(.55,.55,.55,1))
-    text(c,43,y+10,496,title(c,t))
+    text(c,17,y+13,22,tostring(i),nil,ui.ImVec4(.55,.55,.55,1))
+    rowTitle(c,43,y,496,title(c,t))
     local favorite=findTrack(c.setting.tracks or {},t.link)
-    if icon(c,kind..'Add'..i,c.fa.CIRCLE_PLUS or c.fa.PLUS,548,y,42,37,true) then M.requestAdd(t) end
-    if icon(c,kind..'Heart'..i,kind=='ADD' and (c.fa.TRASH_CAN or c.fa.TRASH_XMARK) or (favorite and c.fa.HEART_CRACK or c.fa.HEART),592,y,42,37,true) then
-     if favorite then table.remove(c.setting.tracks,favorite)else c.setting.tracks[#c.setting.tracks+1]=copyTrack(t)end
-     c.save();break
+    if icon(c,kind..'Add'..i,c.fa.CIRCLE_PLUS or c.fa.PLUS,548,y,42,44,true) then M.requestAdd(t) end
+    if icon(c,kind..'Heart'..i,kind=='ADD' and (c.fa.TRASH_CAN or c.fa.TRASH_XMARK) or (favorite and c.fa.HEART_CRACK or c.fa.HEART),592,y,42,44,true) then
+     if favorite then askRemove(c.setting.tracks[favorite])
+     else c.setting.tracks[#c.setting.tracks+1]=copyTrack(t);c.save() end
+     break
     end
-    text(c,637,y+10,40,t.time)
-    y=y+40
+    text(c,637,y+13,40,t.time)
+    y=y+46
    end
   end
   if y==6 then
-  emptyMusic(c,height,kind=='SEARCH','Пусто')
+  emptyMusic(c,height,kind=='SEARCH',c.filter and c.filter~='' and 'Ничего не найдено' or 'Пусто')
   end
   ui.SetCursorPos(ui.ImVec2(0,y+4));ui.Dummy(ui.ImVec2(1,1))
  end
@@ -26569,9 +28405,15 @@ function M.draw(c,height)
  local p=get(s,selected)
  if selected and not p then selected=nil end
  if p then
-  if btn(c,'Назад','Back',160,12,85,30) then selected=nil;editing=nil;return end
-  text(c,258,18,300,p.name,c.bold_font[1])
-  if btn(c,'Изменить','Edit',570,12,112,30) then editing=p.id;nameDraft=p.name end
+  if icon(c,'PlaylistBack',c.fa.ARROW_LEFT,146,0,42,36,false) then selected=nil;editing=nil;trackQuery='';confirmDelete=nil;return end
+  text(c,190,9,410,p.name,c.bold_font[1])
+  if icon(c,'FromFavorites',c.fa.CIRCLE_PLUS,636,0,45,36,false) then selected='add:'..p.id;editing=nil;confirmDelete=nil;return end
+  if icon(c,'PlaylistColor',c.fa.PALETTE or c.fa.CIRCLE,682,0,45,36,false) then p.color=((tonumber(p.color) or 1)%#colors)+1;c.save() end
+  if icon(c,'EditPlaylist',c.fa.PEN,728,0,45,36,false) then
+   if editing then editing=nil else editing=p.id;nameDraft=p.name end
+   confirmDelete=nil
+  end
+  if icon(c,'DeletePlaylist',c.fa.TRASH_CAN or c.fa.TRASH_XMARK,774,0,48,36,false) then confirmDelete=p.id;editing=nil end
   if btn(c,'Удалить','Delete',690,12,132,30) then confirmDelete=p.id end
   if editing then
    nameDraft=g.InputText({165,60},455,nameDraft,'NeoPlaylistRename',193,'Название плейлиста')
@@ -26579,29 +28421,34 @@ function M.draw(c,height)
     p.name=nameDraft:match('^%s*(.-)%s*$');editing=nil;c.save()
    end
   end
-  local top=editing and 92 or 52
-  if btn(c,'Добавить из избранного','FromFavorite',160,top,270,30) then
-   selected='add:'..p.id
-  end
-  if btn(c,'Цвет','Color',440,top,112,30) then p.color=((tonumber(p.color) or 1)%#colors)+1;c.save() end
+  local top=editing and 86 or 35
   if confirmDelete==p.id then
    text(c,160,top+44,635,'Удалить плейлист? Сохранённые треки останутся в избранном.')
    if btn(c,'Да, удалить','Confirm',160,top+70,200,30) then M.delete(s,p.id);confirmDelete=nil;c.save();return end
    if btn(c,'Отмена','Cancel',368,top+70,146,30) then confirmDelete=nil end
    return
   end
-  ui.SetCursorPos(ui.ImVec2(144,top+42))
-  local shown=ui.BeginChild('##neoPlaylistTracks',ui.ImVec2(694,math.max(35,height-top-42)),false,ui.WindowFlags.NoMove)
+  trackQuery=c.searchField(trackQuery,'NeoTrackSearch','Поиск по трекам',top+6)
+  ui.SetCursorPos(ui.ImVec2(144,top+41))
+  local shown=ui.BeginChild('##neoPlaylistTracks',ui.ImVec2(694,math.max(35,height-top-41)),false,ui.WindowFlags.NoMove)
   if shown then
    local y=4
    for i,t in ipairs(p.tracks)do
-    if validTrack(t)then
-     if btn(c,title(c,t),'Play'..i,10,y,570,37) then c.start(t,i,'PLAYLIST',p.tracks) end
-     if btn(c,'Удалить','RemoveTrack'..i,588,y,96,37) then M.remove(s,p.id,t.link);c.save();break end
-     y=y+43
+    if validTrack(t) and matches(title(c,t),trackQuery) then
+     ui.SetCursorPos(ui.ImVec2(8,y))
+     if ui.InvisibleButton('##playlistPlay'..i,ui.ImVec2(565,44)) then
+      if c.play.status~='NULL' and c.play.info.link==t.link then c.pause() else c.start(t,i,'PLAYLIST',p.tracks) end
+     end
+     rowTitle(c,18,y,545,title(c,t))
+     if btn(c,'Удалить','RemoveTrack'..i,582,y,100,42) then askRemove(t,p);break end
+     y=y+46
     end
    end
-   if y==4 then text(c,24,42,640,'В плейлисте пока нет треков') end
+   if y==4 then
+    local caption=trackQuery~='' and 'Ничего не найдено' or 'В плейлисте пока нет треков'
+    ui.PushFont(c.font[3]);local w=ui.CalcTextSize(caption).x;ui.PopFont()
+    text(c,(694-w)/2,22,w+4,caption,nil,ui.ImVec4(.58,.58,.59,1))
+   end
    ui.SetCursorPos(ui.ImVec2(0,y+4));ui.Dummy(ui.ImVec2(1,1))
   end
   ui.EndChild()
@@ -26609,36 +28456,46 @@ function M.draw(c,height)
   -- Unreachable after invalid ID normalization is avoided below by preserving mode.
   selected=nil
  else
-  if btn(c,'+ Создать плейлист','Create',654,12,168,30) then editing='new';nameDraft='' end
-  query=g.InputText({164,20},460,query,'NeoPlaylistSearch',193,'Поиск плейлистов')
-  if editing=='new' then
-   nameDraft=g.InputText({164,60},430,nameDraft,'NeoPlaylistNewName',193,'Название плейлиста')
-   if btn(c,'Создать','ConfirmNew',614,53,110,30,#all>=50) then
-    local created=M.create(s,nameDraft);if created then editing=nil;selected=created.id;c.save()end
-   end
-   if btn(c,'Отмена','CancelNew',730,53,92,30)then editing=nil end
-  end
-  local top=editing=='new' and 96 or 56
+  query=c.searchField(query,'NeoPlaylistSearch','Поиск по плейлистам')
+  local top=68
+  text(c,152,51,650,'Свои плейлисты',c.bold_font[1])
   ui.SetCursorPos(ui.ImVec2(144,top))
   local shown=ui.BeginChild('##neoPlaylistGrid',ui.ImVec2(694,math.max(35,height-top)),false,ui.WindowFlags.NoMove)
   if shown then
    local n=0
    for _,row in ipairs(all)do
     if type(row)=='table' and type(row.id)=='number' and type(row.name)=='string' and type(row.tracks)=='table'
-      and (query=='' or row.name:lower():find(query:lower(),1,true)) then
-     local x,y=9+(n%3)*226,8+math.floor(n/3)*116
+      and matches(row.name,query) then
+     local x,y=8+(n%4)*168,8+math.floor(n/4)*128
      local color=colors[math.floor(tonumber(row.color)or 1)] or colors[1]
      ui.SetCursorPos(ui.ImVec2(x,y))
-     local clicked=ui.InvisibleButton('##neoPlaylist'..row.id,ui.ImVec2(216,106))
-     g.DrawBox({x,y},{216,106},ui.ImVec4(color[1],color[2],color[3],1),c.cl.line,7,15)
-     text(c,x+12,y+48,192,row.name,c.bold_font[1],ui.ImVec4(1,1,1,1))
-     text(c,x+12,y+76,192,#row.tracks..' треков',nil,ui.ImVec4(.9,.9,.9,1))
-     if clicked then selected=row.id;editing=nil;confirmDelete=nil end
+     local clicked=ui.InvisibleButton('##neoPlaylist'..row.id,ui.ImVec2(156,118))
+     g.Draw({x,y},{156,118},ui.ImVec4(color[1],color[2],color[3],1),7,15)
+     text(c,x+12,y+10,132,row.name,c.bold_font[1],ui.ImVec4(1,1,1,1))
+     text(c,x+12,y+96,132,#row.tracks..' трек(ов)',nil,ui.ImVec4(.9,.9,.9,1))
+     if clicked then trackQuery="";selected=row.id;editing=nil;confirmDelete=nil end
      n=n+1
     end
    end
-  if n==0 and editing~='new' then emptyMusic(c,height-top,false,'Плейлисты не найдены') end
-   ui.SetCursorPos(ui.ImVec2(0,math.ceil(n/3)*116+8));ui.Dummy(ui.ImVec2(1,1))
+   if query=='' and #all<50 then
+    local x,y=8+(n%4)*168,8+math.floor(n/4)*128
+    ui.SetCursorPos(ui.ImVec2(x,y))
+    local add=ui.InvisibleButton('##createPlaylist',ui.ImVec2(156,118))
+    g.Draw({x,y},{156,118},ui.IsItemHovered() and c.cl.bg2 or c.cl.tab,7,15)
+    g.FaText(x+69,y+36,c.fa.CIRCLE_PLUS or c.fa.PLUS,c.fa_font[4],ui.ImVec4(.55,.55,.55,1))
+    text(c,x+44,y+65,108,'Создать')
+    if add then
+     local names={}
+     for _,entry in ipairs(all) do names[entry.name]=true end
+     local k=#all+1
+     while names['Плейлист '..k] do k=k+1 end
+     local pl=M.create(s,'Плейлист '..k)
+     if pl then pl.color=(#all-1)%#colors+1;c.save() end
+    end
+    n=n+1
+   end
+   if n==0 then emptyMusic(c,height-top,false,'Плейлисты не найдены') end
+   ui.SetCursorPos(ui.ImVec2(0,math.ceil(n/4)*128+8));ui.Dummy(ui.ImVec2(1,1))
   end
   ui.EndChild()
  end
@@ -26659,11 +28516,11 @@ function M.draw(c,height)
   for i,t in ipairs(c.setting.tracks or {})do
    if validTrack(t)then
     local has=findTrack(p.tracks,t.link)
-    text(c,12,y+10,525,title(c,t))
+    rowTitle(c,12,y,525,title(c,t))
     if btn(c,has and 'Добавлен' or 'Добавить','Favorite'..i,550,y,132,35,has~=nil)then
      if M.add(c.setting,id,t)then c.save()end
     end
-    y=y+40
+    y=y+46
    end
   end
   ui.SetCursorPos(ui.ImVec2(0,y));ui.Dummy(ui.ImVec2(1,1))
@@ -26672,6 +28529,23 @@ function M.draw(c,height)
 end
 function M.drawAdd(c)
  local ui=c.imgui
+ if removeRequest then
+  local r=removeRequest
+  local id='Удалить трек?##musicRemoval'
+  if r.open then ui.OpenPopup(id);r.open=false end
+  ui.SetNextWindowSize(ui.ImVec2(410,160),ui.Cond.Appearing)
+  if ui.BeginPopupModal(id,nil,ui.WindowFlags.NoResize) then
+   rowTitle(c,15,38,375,title(c,r.track))
+   if btn(c,'Удалить','ConfirmRemove',14,102,184,41) then
+    local list=r.playlist and r.playlist.tracks or c.setting.tracks
+    for j,it in ipairs(list) do if it==r.track then table.remove(list,j);c.save();break end end
+    removeRequest=nil;ui.CloseCurrentPopup()
+   end
+   if btn(c,'Отмена','CancelRemove',210,102,184,41)then removeRequest=nil;ui.CloseCurrentPopup()end
+   ui.EndPopup()
+  end
+  return
+ end
  if popupOpen then ui.OpenPopup('Добавить в плейлист##neoPlaylistAdd');popupOpen=false end
  if not ui.IsPopupOpen('Добавить в плейлист##neoPlaylistAdd')then return end
  ui.SetNextWindowSize(ui.ImVec2(420,280),ui.Cond.Appearing)
@@ -27151,7 +29025,7 @@ end
             local ok,skin=pcall(getCharModel,PLAYER_PED)
             local alive,dead=pcall(isCharDead,PLAYER_PED)
             if ok and alive and (dead==false or dead==0) and skin==285 then ctx.send('/mask') end
-        elseif ctx.connected(n.id) and ctx.nickname(n.id)==n.nick then ctx.heal(n.id) end
+        elseif ctx.connected(n.id) and ctx.nickname(n.id)==n.nick then ctx.heal(n.id,n.nick) end
     end
     function P.draw(v)
         if not P.visible then return end
@@ -27476,9 +29350,12 @@ return function(P,c)
         if bound and c.unregisterCommand then c.unregisterCommand(bound) end
         bound=nil
     end
+    function P.acceptAvailable()
+        return P.isPolice() and (opts().su_accept.func or (tonumber(c.setting().rank) or 0)>4)
+    end
     function P.syncCommand()
         local a=opts().su_accept
-        local name=a.func and P.isPolice() and tostring(a.cmd or ''):lower() or ''
+        local name=P.acceptAvailable() and tostring(a.cmd or ''):lower() or ''
         if name==bound then return end
         unregister()
         if name=='' then failedName=nil;return end
@@ -27499,7 +29376,7 @@ return function(P,c)
     function P.acceptSu()
         local n=P.radioCase
         if not n then return false end
-        if not opts().su_accept.func or not P.isPolice() or n.server~=c.server()
+        if not P.acceptAvailable() or n.server~=c.server()
             or n.org~=c.setting().org or c.now()>=n.untilAt or not P.validTarget(n.target) then
             P.radioCase=nil;return false
         end
@@ -27513,7 +29390,7 @@ return function(P,c)
     local oldMessage=P.message
     function P.message(message,color)
         oldMessage(message)
-        if not P.isPolice() or not opts().su_accept.func then return end
+        if not P.acceptAvailable() then return end
         local plain=tostring(message):gsub('{%x+}','')
         -- Exact PC radio marker and color; tag is the source nickname, not a new protocol.
         local rgb=tonumber(color)
@@ -27906,7 +29783,7 @@ return function(P,c)
     function P.tick(now)
         oldTick(now);P.syncCommand();P.syncWantedCommand();P.databaseTick(now)
         local o=opts()
-        if P.radioCase and (not o.su_accept.func or not P.isPolice() or P.radioCase.org~=c.setting().org
+        if P.radioCase and (not P.acceptAvailable() or P.radioCase.org~=c.setting().org
             or P.radioCase.server~=c.server() or now>=P.radioCase.untilAt) then P.radioCase=nil end
         if P.wantedVisible and not P.isPolice() then P.wantedVisible=false;P.wantedRequest=nil end
         local interval=tonumber(o.swanted.interval) or 30
@@ -27987,11 +29864,12 @@ return function(P,c)
             if note then g.fit(26,y+28,details and 374 or 510,cp(note),g.descriptionFont(),v.cl.cardNote) end
             g.switchRow(y,h,556)
             if g.Switch('##police26_'..id,t[k]) then t[k]=not t[k];save() end
-            if details and g.Button('Настроить##'..id,{414,y+(h-25)*.5},{130,25},not t[k] and true or nil) and t[k] then P[details]=not P[details] end
+            local available=t[k] or (details=='showAccept' and P.acceptAvailable())
+            if details and g.Button('Настроить##'..id,{414,y+(h-25)*.5},{130,25},not available and true or nil) and available then P[details]=not P[details] end
             y=y+h+19
         end
-        row('Запросы на выдачу розыска','Быстрое принятие запроса от коллеги.',o.su_accept,'func',53,'acceptFunc','showAccept')
-        if P.showAccept and o.su_accept.func then
+        row('Запросы на выдачу розыска',(tonumber(c.setting().rank) or 0)>4 and 'Доступно автоматически с 5-го ранга.' or 'Быстрое принятие запроса от коллеги.',o.su_accept,'func',53,'acceptFunc','showAccept')
+        if P.showAccept and P.acceptAvailable() then
             toggle('Добавлять тег автора',o.su_accept,'tag')
             input('Команда приёма',o.su_accept,'cmd')
         end
@@ -28227,8 +30105,7 @@ local function begin(scene,i,preview)
         row.text1,row.text2,row.nick=tostring(row.text1 or ''),tostring(row.text2 or ''),tostring(row.nick or '')
         row.color=tonumber(row.color) or 0xffffffff
     end
-    M.iconsOpen=false
-    M.positionOpen=false
+    M.error=nil
     fromList=preview
     index,viewing,confirm,scroll=i,preview,false,0
 end
@@ -28238,7 +30115,7 @@ function M.beginNew() if not draft then begin();scroll=0;return true end return 
 
 local function close()
     draft,index,viewing,confirm,scroll=nil,nil,false,false,0
-    M.positionOpen=false; M.iconsOpen=false; M.error=nil
+    M.error=nil
 end
 
 local function formatted(r)
@@ -28255,48 +30132,294 @@ local function tint(ui,rgb,a)
     return ui.ImVec4(math.floor(rgb/65536)%256/255,math.floor(rgb/256)%256/255,rgb%256/255,a or 1)
 end
 
-local function preview(c,s,y)
-    local ui=c.imgui
-    local h=math.max(130,math.min(6000,s.y+(#s.rp-1)*s.dist+s.size+25))
-    c.gui.Draw({14,y},{804,h},ui.ImVec4(.065,.085,.12,1),7,15)
-    local bold=({[3]=true,[5]=true,[7]=true,[9]=true,[11]=true,[13]=true})[s.flag]
-    local outline=s.flag>=4 and s.flag<=7 or s.flag>=12
-    ui.SetWindowFontScale(s.size/(bold and 17 or 15))
-    ui.PushFont(bold and c.bold_font[1] or c.font[3])
-    for i,row in ipairs(s.rp) do
-        local text,rgb=formatted(row)
-        local x,top=14+s.x,y+s.y+(i-1)*s.dist
-        local function paint(str,dx,dy,color)
-            ui.PushStyleColor(ui.Col.Text,tint(ui,color,s.vis/100))
-            ui.SetCursorPos(ui.ImVec2(x+dx,top+dy))
-            ui.TextUnformatted(str)
-            ui.PopStyleColor(1)
+
+local run
+function M.toolbar(c,label)
+    if not draft or viewing or run then return end
+    local u,f=c.imgui,c.fa
+    local function action(x,w,icon,name)
+        u.SetCursorPos(u.ImVec2(x,5))
+        local hit=u.InvisibleButton('##sceneAction'..x,u.ImVec2(w,32))
+        u.PushStyleColor(u.Col.Text,u.IsItemHovered() and (c.cl.navInk or c.cl.def) or u.ImVec4(.5,.5,.5,1))
+        label(x,w,icon,c.u8:decode(name))
+        u.PopStyleColor()
+        return hit
+    end
+    local save=action(45,64,f.FLOPPY_DISK,'Сохранить')
+    local del=action(120,56,f.TRASH,confirm and 'Точно?' or 'Удалить')
+    local exit=action(182,48,f.RIGHT_FROM_BRACKET or f.ARROW_LEFT,'Выйти')
+    local view=action(238,58,f.EYE or f.PLAY,'Просмотр')
+    local scenes=c.setting.scene
+    if exit then close()
+    elseif view then confirm=false;c.sceneStart('view')
+    elseif del then
+        if not confirm then confirm=true;return end
+        if not index then close();return end
+        local old=table.remove(scenes,index)
+        if c.save() then close();return end
+        table.insert(scenes,index,old);M.error='Не удалось удалить сцену.';confirm=false;scroll=0
+    elseif save then
+        local idx=index or #scenes+1
+        local old=scenes[idx]
+        scenes[idx]=copy(draft)
+        if c.save() then close();return end
+        scenes[idx]=old;M.error='Не удалось сохранить сцену.';scroll=0
+    elseif u.IsMouseClicked(0) and u.GetMousePos().y>u.GetWindowPos().y+40 then confirm=false end
+end
+
+function M.iconPicker(c,text,button)
+    local u=c.imgui
+    u.SetNextWindowSize(u.ImVec2(370,338),u.Cond.Always)
+    if not u.BeginPopupModal('##sceneGlyphs',nil,u.WindowFlags.NoTitleBar+u.WindowFlags.NoMove+u.WindowFlags.NoResize) then return end
+    text(14,14,'Значок карточки',236,true)
+    if button('Закрыть','closeIcons',262,9,96) then u.CloseCurrentPopup() end
+    u.SetCursorPos(u.ImVec2(8,44))
+    u.BeginChild('##sceneIconScroll',u.ImVec2(354,284),false,u.WindowFlags.NoScrollWithMouse)
+    c.scroll('##sceneIconScroll')
+    local y=3
+    local picked
+    for _,group in ipairs({{'Предметы',1,33},{'Медицина',34,44},{'Операционная система',45,#c.icons}}) do
+        text(6,y,group[1],320,true)
+        y=y+28
+        for i=group[2],group[3] do
+            local x=5+(i-group[2])%8*42
+            local top=y+math.floor((i-group[2])/8)*41
+            if button('','glyph'..i,x,top,38) then picked=i end
+            if i==draft.icon then c.gui.Draw({x,top+26},{38,3},c.cl.def,1,15) end
+            c.gui.FaText(x+10,top+4,c.icons[i],c.iconFont)
         end
-        for part,hex in (text..'{000000}'):gmatch('(.-){(%x%x%x%x%x%x)}') do
-            if x>=812 then break end
-            local fragment=ui.fitText(part,812-x)
-            local edge=s.invers and 0xffffff or 0
-            if s.flag>=8 then paint(fragment,2,2,edge) end
-            if outline then
-                paint(fragment,-1,0,edge)
-                paint(fragment,1,0,edge)
-                paint(fragment,0,-1,edge)
-                paint(fragment,0,1,edge)
-            end
-            paint(fragment,0,0,rgb)
-            if fragment~=part then break end
-            x=x+ui.CalcTextSize(part).x
-            rgb=tonumber(hex,16)
+        y=y+math.ceil((group[3]-group[2]+1)/8)*41
+    end
+    u.EndChild()
+    if picked then draft.icon=picked;u.CloseCurrentPopup() end
+    u.EndPopup()
+end
+
+function M.live() return draft and draft.preview and not run or false end
+function M.disablePreview() if draft then draft.preview=false end end
+function M.start(mode,api)
+    run={mode=mode,api=api,hud={},x=draft.x,y=draft.y,first=true}
+    for _,pair in ipairs({{'displayHud','isHudDisplayed'},{'displayRadar','isRadarDisplayed'},{'sampSetChatDisplayMode','sampGetChatDisplayMode'}}) do
+        local setter,getter=pair[1],pair[2]
+        if api.has(setter) then
+            local old=api.call(getter)
+            if setter=='sampSetChatDisplayMode' then
+                if type(old)=='number' and old~=0 and api.try(setter,0) then run.hud[setter]=old end
+            elseif old~=false and old~=0 and api.try(setter,false) then run.hud[setter]=true end
         end
     end
-    ui.PopFont()
-    ui.SetWindowFontScale(1)
-    return y+h+12
+    run.camera=api.has('setFixedCameraPosition') and api.has('pointCameraAtPoint') and api.has('restoreCameraJumpcut')
+        and api.has('getActiveCameraCoordinates') and api.has('getActiveCameraPointAt')
+end
+function M.stop()
+    local r=run
+    run=nil
+    if not r then return end
+    if r.cam then r.api.try('restoreCameraJumpcut') end
+    for name,value in pairs(r.hud) do r.api.try(name,value) end
+    if fromList then close() end
+end
+local function camera(r,u,w,h)
+    local a=r.api
+    if not r.cam then
+        local x,y,z=a.call('getActiveCameraCoordinates')
+        local tx,ty,tz=a.call('getActiveCameraPointAt')
+        if not (tonumber(x) and tonumber(y) and tonumber(z) and tonumber(tx) and tonumber(ty) and tonumber(tz)) then
+            r.camera=false;r.mode='move';r.failed=true;return
+        end
+        r.cam={x=x,y=y,z=z,yaw=math.atan2(ty-y,tx-x),pitch=math.atan2(tz-z,math.sqrt((tx-x)^2+(ty-y)^2))}
+    end
+    local t=r.cam
+    local p=u.GetMousePos()
+    if u.IsMouseClicked(0) and p.y>76 then t.drag={x=p.x,y=p.y,left=p.x<w*.35} end
+    if not u.IsMouseDown(0) then t.drag=nil end
+    local d=t.drag
+    if d then
+        local dx,dy=(p.x-d.x)/h,(p.y-d.y)/h
+        if d.left then
+            t.x=t.x-12*(dy*math.cos(t.yaw)+dx*math.sin(t.yaw))
+            t.y=t.y+12*(dx*math.cos(t.yaw)-dy*math.sin(t.yaw))
+        else
+            t.yaw=t.yaw-dx*3;t.pitch=math.max(-1.5,math.min(1.5,t.pitch-dy*3))
+        end
+        d.x,d.y=p.x,p.y
+    end
+    local function set(name,...)
+        local ok,v=a.try(name,...)
+        return ok and v~=false
+    end
+    if not set('setFixedCameraPosition',t.x,t.y,t.z,0,0,0) or
+       not set('pointCameraAtPoint',t.x+math.cos(t.pitch)*math.cos(t.yaw),t.y+math.cos(t.pitch)*math.sin(t.yaw),t.z+math.sin(t.pitch),2) then
+        a.try('restoreCameraJumpcut');r.camera=false;r.cam=nil;r.mode='move';r.failed=true
+    end
 end
 
 
--- Layout adapted from PC's hall.rp_zona (four cards; exact row widths and spacing).
--- On Android keep all interaction inside mimgui, never lock controls or change camera.
+local function makeLayout(c,s,w,h,move,anchor)
+    local flag=s.flag
+    local bold=flag==3 or flag==5 or flag==7 or flag==9 or flag==11 or flag==13
+    local face=bold and c.bold_font[1] or c.font[3]
+    local size=math.max(1,s.size*1.35)
+    local lines,wide={},0
+    local wrap=math.max(size*2,w-anchor-8-size*.2)
+    local function width(str) return face:CalcTextSizeA(size,100000,0,str).x end
+    local top=0
+    local function row(text,rgb)
+        local line={y=top}
+        lines[#lines+1]=line
+        local left=0
+        for part,hex in (text..'{000000}'):gmatch('(.-){(%x%x%x%x%x%x)}') do
+            local function nextLine()
+                top=top+math.max(size,s.dist)
+                line={y=top};lines[#lines+1]=line;left=0
+            end
+            local function emit(chunk,len)
+                line[#line+1]={text=chunk,x=left,color=rgb}
+                left=left+len;wide=math.max(wide,left)
+            end
+            local first=true
+            for piece in (part..'\n'):gmatch('(.-)\n') do
+                if not first then nextLine() end
+                first=false
+                do
+                    local pos=1
+                    while pos<=#piece do
+                        local word=piece:match('^%s+',pos) or piece:match('^%S+',pos)
+                        if not word then break end
+                        pos=pos+#word
+                        local len=width(word)
+                        if left+len>wrap and left>0 then
+                            nextLine()
+                            if word:match('^%s') then word,len='',0 end
+                        end
+                        if len>wrap then
+                            for ch in word:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+                                local n=width(ch)
+                                if left+n>wrap then nextLine() end
+                                emit(ch,n)
+                            end
+                        elseif len>0 then emit(word,len) end
+                    end
+                end
+            end
+            rgb=tonumber(hex,16)
+        end
+        top=top+s.dist
+    end
+    for _,r in ipairs(s.rp) do row(formatted(r)) end
+    if #lines==0 and move then row('Положение текста',0xffffff) end
+    local height=math.max(size,top-s.dist+size)
+    local scale=math.min(1,(h-8)/height)
+    return {lines=lines,size=size*scale,scale=scale,face=face,
+        maxX=w-wide*scale-size*.2-4,maxY=h-height*scale-4,
+        outline=flag>=4 and flag<=7 or flag>=12,shadow=flag>=8,
+        italic=flag==2 or flag==3 or flag==6 or flag==7 or flag==10 or flag==11}
+end
+local function layout(c,s,w,h,x,y,move)
+    local anchor=math.floor(math.max(2,math.min(x,w-math.max(90,s.size*3.5))))
+    local l=run and run.layout
+    if not l or l.w~=w or l.h~=h or l.move~=move or l.anchor~=anchor then
+        l=makeLayout(c,s,w,h,move,anchor)
+        l.anchor=anchor
+        l.w,l.h,l.move=w,h,move
+        if run then run.layout=l end
+    end
+    l.x,l.y=math.max(2,math.min(anchor,l.maxX)),math.max(2,math.min(y,l.maxY))
+    return l
+end
+local function draw(c,s,l)
+    local u=c.raw
+    local dl=u.GetForegroundDrawList()
+    local function ink(rgb) return u.GetColorU32Vec4(tint(u,rgb,s.vis/100)) end
+    local edge=ink(s.invers and 0xffffff or 0)
+    for _,line in ipairs(l.lines) do
+        local top=l.y+line.y*l.scale
+        local start=l.italic and dl.VtxBuffer.Size
+        for _,part in ipairs(line) do
+            local x=l.x+part.x*l.scale
+            local function paint(dx,dy,color)
+                dl:AddTextFontPtr(l.face,l.size,u.ImVec2(x+dx,top+dy),color,part.text)
+            end
+            if l.shadow then paint(2,2,edge) end
+            if l.outline then paint(-1,-1,edge);paint(1,-1,edge);paint(-1,1,edge);paint(1,1,edge) end
+            paint(0,0,ink(part.color))
+        end
+        if start then
+            local buf=dl.VtxBuffer
+            for i=start,buf.Size-1 do
+                local p=buf.Data[i].pos
+                p.x=p.x+(top+l.size-p.y)*.17
+            end
+        end
+    end
+end
+
+function M.overlay(c)
+    local s,u,r=draft,c.raw,run
+    if not s then return true end
+    local display=u.GetIO().DisplaySize
+    local w,h=display.x,display.y
+    if w<100 or h<100 then return end
+    local x=s.width and s.width>0 and s.x*w/s.width or s.x
+    local y=s.height and s.height>0 and s.y*h/s.height or s.y
+    if not r then draw(c,s,layout(c,s,w,h,x,y));return end
+    if r.first then r.x,r.y,r.first=x,y,false
+    elseif not u.IsMouseDown(0) then r.ready=true end
+    local v,f=u.ImVec2,u.WindowFlags
+    u.SetNextWindowPos(v(0,0),u.Cond.Always)
+    u.SetNextWindowSize(v(w,h))
+    u.Begin('##SHSceneSurface',nil,f.NoTitleBar+f.NoMove+f.NoResize+f.NoSavedSettings+f.NoBackground+f.NoScrollbar+f.NoScrollWithMouse)
+    local ok,result=pcall(function()
+        if r.mode=='view' then
+            draw(c,s,layout(c,s,w,h,x,y))
+            return r.ready and u.IsMouseClicked(0)
+        end
+        local bw=math.min(152,(w-56)/4)
+        local function button(i,title)
+            u.SetCursorPos(v((w-4*bw-24)/2+i*(bw+8),r.bar))
+            return u.Button(title,v(bw,46))
+        end
+        if r.mode=='camera' then
+            r.bar=12
+            camera(r,u,w,h)
+            if button(0,'К тексту') then r.mode='move' end
+            if r.cam then
+                if button(1,'Выше') then r.cam.z=r.cam.z+.5 end
+                if button(2,'Ниже') then r.cam.z=r.cam.z-.5 end
+                if button(3,'Просмотр') then r.mode='shot';r.ready=false end
+            end
+        elseif r.mode=='shot' then
+            if r.ready and u.IsMouseClicked(0) then r.mode='camera' end
+        else
+            if not r.drag then r.bar=r.y<h/2 and h-60 or 12 end
+            local apply=button(0,'Сохранить')
+            local reset=button(1,'Сбросить')
+            if button(2,'Отмена') then return true end
+            if r.camera and button(3,'Камера') then r.mode='camera' end
+            if r.failed then u.SetCursorPos(v(w/2+bw+12,r.bar+12));u.TextUnformatted('Нет камеры') end
+            local p=u.GetMousePos()
+            if r.ready and u.IsMouseClicked(0) and (p.y<r.bar-4 or p.y>r.bar+50) then
+                r.drag=true
+                r.dx,r.dy=0,0
+                if math.abs(p.x-r.x)<90 and math.abs(p.y-r.y)<48 then r.dx,r.dy=p.x-r.x,p.y-r.y end
+            end
+            if not u.IsMouseDown(0) then r.drag=false end
+            if r.drag then r.x,r.y=p.x-r.dx,p.y-r.dy end
+            if reset then r.x,r.y=20,20 end
+            if apply then
+                s.x,s.y,s.width,s.height=math.floor(r.x+.5),math.floor(r.y+.5),w,h
+                return true
+            end
+        end
+        local l=layout(c,s,w,h,r.x,r.y,r.mode=='move')
+        r.x,r.y=l.x,l.y
+        draw(c,s,l)
+    end)
+    u.End()
+    if not ok then error(result) end
+    return result
+end
+
 function M.draw(c)
     local ui,g=c.imgui,c.gui
     local light=c.setting.cl=='White'
@@ -28320,7 +30443,7 @@ function M.draw(c)
         return g.Button(name..'##scene'..key,{x,y},{w,27})
     end
     local function input(value,key,x,y,w,hint,cap)
-        return (g.InputText({x,y},w,tostring(value or ''),'scene'..key,cap or 400,hint,nil,0))
+        return (g.InputText({x,y},w,tostring(value or ''),'scene'..key,math.max(cap or 2048,#tostring(value or '')+1),hint,nil,0))
     end
     local function finish(y)
         ui.SetCursorPos(ui.ImVec2(16,y));ui.Dummy(ui.ImVec2(1,12))
@@ -28375,43 +30498,15 @@ function M.draw(c)
             end
             text(x+10,y+75,saved.name~='' and saved.name or 'Без названия',176,true,white)
             if edit then begin(saved,i,false);scroll=0;return end
-            if picked then begin(saved,i,true);scroll=0;return end
+            if picked then begin(saved,i,true);c.sceneStart('view');return end
         end
         finish(math.max(180,16+math.ceil(#scenes/4)*108))
         return
     end
     local s=draft
-    if viewing then
-        if button(fromList and 'К списку' or 'К редактору','back',16,10,140) then
-            if fromList then close() else viewing=false;scroll=0 end
-            return
-        end
-        if fromList and button('Редактировать','edit',663,10,155) then viewing=false;scroll=0;return end
-        text(170,16,s.name~='' and s.name or 'Предпросмотр',480,true)
-        finish(preview(c,s,52));return
-    end
-    if button('Отменить','cancel',16,10,109) then close();return end
-    if index and button(confirm and 'Точно удалить?' or 'Удалить','remove',134,10,160) then
-        if confirm then
-            local old=table.remove(scenes,index)
-            if c.save() then close();return end
-            table.insert(scenes,index,old);M.error='Не удалось удалить сцену.';confirm=false
-        else confirm=true end
-    end
-    if button('Просмотр','view',541,10,130) then fromList=false;viewing=true;scroll=0;return end
-    if button('Сохранить','save',680,10,138) then
-        local idx=index or #scenes+1
-        local old=scenes[idx]
-        local saved=copy(s)
-        for _,row in ipairs(saved.rp) do row._rgb=nil end
-        scenes[idx]=saved
-        if c.save() then close();return end
-        scenes[idx]=old
-        M.error='Не удалось сохранить сцену.'
-    end
-    local d=36
+    local d=0
     if M.error then
-        text(16,45,M.error,800,false,ui.ImVec4(.85,.22,.22,1));d=62
+        text(16,9,M.error,800,false,ui.ImVec4(.85,.22,.22,1));d=28
     end
     -- PC's scene settings: one text row, preview switch, six settings rows,
     -- card colors and icon picker. Input coords are unchanged apart from header offset.
@@ -28441,7 +30536,7 @@ function M.draw(c)
     s.flag=g.ListTableMove({794,233+d},styles,s.flag,'SceneStyle')
     ui.SetCursorPos(ui.ImVec2(783,267+d))
     if g.Switch('##sceneInvert',s.invers) then s.invers=not s.invers end
-    if B('Изменить...','position',713,304,100) then M.positionOpen=not M.positionOpen end
+    if B('Изменить...','position',713,304,100) then c.sceneStart('move') end
     box(346,75);rule(383)
     T(26,356,'Цвет карточки',300)
     for i,rgb in ipairs(colors) do
@@ -28451,47 +30546,11 @@ function M.draw(c)
         g.DrawCircle({x,y},12,tint(ui,rgb))
         if s.color==i-1 then g.DrawCircle({x,y},4,ui.ImVec4(1,1,1,1)) end
     end
-    T(26,394,'Значок карточки',120)
-    if c.icons and c.icons[s.icon] then g.FaText(150,394+d,c.icons[s.icon],c.iconFont) end
-    if B('Выбрать...','chooseIcon',713,389,100) then M.iconsOpen=not M.iconsOpen end
+    T(26,394,'Значок карточки',139)
+    if c.icons and c.icons[s.icon] then g.FaText(165,394+d,c.icons[s.icon],c.iconFont) end
+    if B('Выбрать...','chooseIcon',713,389,100) then ui.OpenPopup('##sceneGlyphs') end
+    M.iconPicker(c,text,button)
     local extra=0
-    if M.positionOpen then
-        local y=431+d
-        card(16,y,808,165)
-        text(26,y+9,'Положение текста: нажмите на область и переместите указатель',780)
-        local px,py,w,h=32,y+40,570,110
-        g.DrawBox({px,py},{w,h},ui.ImVec4(.07,.09,.13,1),cl.line,5,15)
-        ui.SetCursorPos(ui.ImVec2(px,py))
-        local point=ui.GetCursorScreenPos()
-        ui.InvisibleButton('##sceneTouchPosition',ui.ImVec2(w,h))
-        if ui.IsItemActive() then
-            local mouse=ui.GetMousePos()
-            s.x=math.floor(math.max(0,math.min(770,(mouse.x-point.x)*770/w))+.5)
-            s.y=math.floor(math.max(0,math.min(900,(mouse.y-point.y)*900/h))+.5)
-        end
-        local cx=px+math.max(0,math.min(770,s.x))*w/770
-        local cy=py+math.max(0,math.min(900,s.y))*h/900
-        g.DrawCircle({cx,cy},5,ui.ImVec4(.35,.8,.4,1))
-        text(612,y+48,'X: '..math.floor(s.x),190)
-        text(612,y+76,'Y: '..math.floor(s.y),190)
-        if button('Готово','positionDone',675,y+114,130) then M.positionOpen=false end
-        extra=extra+175
-    end
-    if M.iconsOpen and c.icons then
-        local y=431+d+extra
-        local h=math.ceil(#c.icons/17)*40
-        card(16,y,808,h+16)
-        for i,icon in ipairs(c.icons) do
-            local x,top=18+(i-1)%17*47,y+8+math.floor((i-1)/17)*40
-            if button('','icon'..i,x,top,42) then s.icon=i;M.iconsOpen=false end
-            g.FaText(x+12,top+4,icon,c.iconFont)
-        end
-        extra=extra+h+26
-    end
-    if s.preview then
-        local y=431+d+extra
-        extra=extra+(preview(c,s,y)-y)
-    end
     local po=123+d+extra
     text(16,312+po,'Отыгровки',808,true,nil,.5)
     for i,r in ipairs(s.rp) do
@@ -28513,24 +30572,26 @@ function M.draw(c)
             r.nick=input(r.nick,'nick'..i,610,425+po,194,'Введите имя или никнейм',200)
         else
             text(26,423+po,'Цвет отображаемого текста',500)
-            local rgb=r.color%0x1000000
-            local entered=input(r._rgb or string.format('%06X',rgb),'rgb'..i,626,425+po,140,'RRGGBB',7)
-            r._rgb=entered
-            if entered:match('^%x%x%x%x%x%x$') then r.color=0xff000000+tonumber(entered,16) end
-            g.Draw({787,418+po},{28,27},tint(ui,r.color),4,15)
+            ui.PushStyleVarVec2(ui.StyleVar.FramePadding,ui.ImVec2(6.5,6.5))
+            local color=c.sceneColor(r.color)
+            ui.SetCursorPos(ui.ImVec2(785,418+po))
+            if ui.ColorEdit4('##sceneInk'..i,color,ui.ColorEditFlags.NoInputs+ui.ColorEditFlags.NoLabel+ui.ColorEditFlags.NoAlpha) then
+                r.color=ui.ColorConvertFloat4ToARGB(ui.ImVec4(color[0],color[1],color[2],1))
+            end
+            ui.PopStyleVar()
         end
         line(450+po)
         if i>1 and button('Выше','up'..i,24,455+po,90) then s.rp[i-1],s.rp[i]=r,s.rp[i-1];return end
         if i<#s.rp and button('Ниже','down'..i,123,455+po,90) then s.rp[i+1],s.rp[i]=r,s.rp[i+1];return end
-        if button('Удалить отыгровку','del'..i,330,455+po,180) then table.remove(s.rp,i);return end
+        if button('Удалить отыгровку','del'..i,340,455+po,160) then table.remove(s.rp,i);return end
         po=po+161
     end
-    if button('Добавить отыгровку','add',330,344+po,180) then
+    if button('Добавить отыгровку','add',340,344+po,160) then
         local prev=s.rp[#s.rp]
-        s.rp[#s.rp+1]={text1='',text2='',nick=prev and prev.nick or '',var=1,color=0xffffffff}
+        s.rp[#s.rp+1]={text1='',text2='',nick=c.sceneNick~='' and c.sceneNick or (prev and prev.nick or ''),var=1,color=0xffffffff}
         scroll=math.max(0,344+po-100)
     end
-    finish(395+po)
+    finish(359+po)
 end
 return M
 
@@ -28861,7 +30922,7 @@ local function sefon_parse(html, only_id, now)
 					artist = artist ~= '' and artist or 'Неизвестно',
 					name = sefon_unescape(title),
 					time = string.format('%d:%02d', math.floor(sec / 60), sec % 60),
-					image = '',
+					image = sefon_block_thumb(block) or '',
 					thumb = sefon_block_thumb(block),
 					artist_url = artist_href,
 					url = url,
@@ -29009,6 +31070,7 @@ function sefon.bind(c)
                 if not active() or playbackRevision~=revision then return end
                 if value and value.track then
                     track.url,track.url_time=value.track.url,value.track.url_time
+                    if value.cover and value.cover~='' then track.image=value.cover end
                     callback(value.track.url)
                 else
                     callback(nil,reason or 'SeFon stream unavailable')
@@ -29118,6 +31180,7 @@ local M = {title='Таймеры'}
 local limit, maxTime = 10, 4102444800
 local page, draft, feedback = 'timers', nil, nil
 local loadedAt, lastTick
+local fade,formation=nil,nil
 local move
 
 local function bounded(value, min, max)
@@ -29190,9 +31253,8 @@ function M.initialize(setting, now)
         end
     end
     setting.timers = clean
-    if setting.timer_launch_mode ~= 'after' and setting.timer_launch_mode ~= 'until' then
-        setting.timer_launch_mode, changed = 'after', true
-    end
+    if setting.timer_launch_mode~='after' then setting.timer_launch_mode='after';changed=true end
+    draft,feedback=nil,nil
     if type(setting.payday) ~= 'table' then setting.payday, changed = {}, true end
     local payday = setting.payday
     if type(payday.enabled) ~= 'boolean' then payday.enabled, changed = false, true end
@@ -29300,6 +31362,7 @@ end
 function M.cancel(setting, id)
     for index, item in ipairs(setting.timers) do
         if item.id == id then
+            if feedback and feedback.item==item then feedback=nil end
             table.remove(setting.timers, index)
             return
         end
@@ -29352,6 +31415,7 @@ end
 
 function M.cleanup()
     M.moving, move = nil, nil
+    fade,formation=nil,nil
     page, draft, feedback, loadedAt, lastTick = 'timers', nil, nil, nil, nil
 end
 
@@ -29474,6 +31538,7 @@ local function startDraft(c, now, quick)
         ok, detail = M.create(c.setting, label, target, draft.sound, now)
     end
     feedback = {text=ok and 'Таймер запущен' or detail, error=not ok, untilTime=now + 4}
+    if ok then feedback.item=c.setting.timers[#c.setting.timers] end
     if ok then draft.label = ''; c.save() end
 end
 
@@ -29540,7 +31605,7 @@ local function drawEditor(c, now, compact, h, size)
         setting.timer_launch_mode=after and 'after' or 'until'
         resetTime(setting,now)
         feedback=nil
-        c.save()
+
     end
 
     local muted = tint(c,c.cl.text,.60)
@@ -29575,6 +31640,7 @@ local function drawEditor(c, now, compact, h, size)
     local full=#setting.timers>=limit
     if full then hint='Можно запустить не более 10 таймеров' end
     local ink=muted
+    if feedback and feedback.item and (feedback.item.completed or feedback.item.paused_remaining or remaining(feedback.item,now)==0) then feedback=nil end
     if feedback and feedback.untilTime>now then
         hint=feedback.text
         ink=feedback.error and ui.ImVec4(.87,.32,.28,1) or c.cl.def
@@ -29668,7 +31734,7 @@ local function drawCard(c, item, now, x, y, width, compact, h, size)
     local by=y+actY
     local hitH=compact and h or 38
     local pause=button(c,item.paused_remaining and 'Продолжить' or 'Пауза','Pause'..id,x+14,by,w,actH,item.completed,nil,w+4,hitH,size)
-    local reduce=button(c,'−5 мин','Reduce'..id,x+14+(w+gap),by,w,actH,nil,nil,w+4,hitH,size)
+    local reduce=button(c,'-5 мин','Reduce'..id,x+14+(w+gap),by,w,actH,nil,nil,w+4,hitH,size)
     local extend=button(c,'+5 мин','Extend'..id,x+14+2*(w+gap),by,w,actH,nil,nil,w+4,hitH,size)
     local cancel=button(c,'Остановить','Cancel'..id,x+14+3*(w+gap),by,w,actH,nil,nil,w+4,hitH,size)
     if pause then
@@ -29861,8 +31927,27 @@ local function layout(c)
     local cards = {}
     local function add(key, label, left, paused,completed)
         local counter = completed and 'Завершён' or formatRemaining(left)
-        local width = math.min(screen.x - 12, 280, ui.CalcTextSize(counter).x + ui.CalcTextSize(label).x + 36)
-        local payday
+        local width,payday,timer
+        if key=='timer_hud' then
+            local face=c.bold_font[1]
+            local function measure(px,str)return face:CalcTextSizeA(px,1000000,0,str).x end
+            local slot=0
+            for ch in ('0123456789:'):gmatch('.') do slot=math.max(slot,measure(22,ch)) end
+            local digits=completed and measure(22,counter) or slot*#counter
+            local logical=math.min(280,math.max(measure(18,label),paused and measure(15,'Пауза') or 0)+digits+26)
+            local scale=math.min(c.imgui.getScale(),(screen.x-12)/logical,(screen.y-12)/56)
+            width=logical*scale
+            local room=logical-digits-24
+            if measure(18,label)>room then
+                local short=''
+                for ch in label:gmatch('[%z\1-\127\194-\244][\128-\191]*') do
+                    if measure(18,short..ch..'...')>room then break end
+                    short=short..ch
+                end
+                label=short..'...'
+            end
+            timer={face=face,slot=slot,digits=digits,scale=scale,completed=completed}
+        end
         if key=='payday' then
             local face=c.bold_font[2]
             local slot=0
@@ -29874,16 +31959,18 @@ local function layout(c)
         end
         local pos = type(s[key].pos) == 'table' and s[key].pos
         if M.moving == key and move.reset then pos = nil end
-        cards[#cards + 1] = {key=key, label=label, counter=counter, paused=paused, pos=pos, w=width, h=payday and 56*payday.scale or 56, payday=payday}
+        cards[#cards + 1] = {key=key, label=label, counter=counter, paused=paused, pos=pos, w=width, h=payday and 56*payday.scale or 56*timer.scale,timer=timer, payday=payday}
     end
     if s.payday.enabled then
         local left = paydayRemaining(s, now)
         if left or M.moving == 'payday' then add('payday', 'До PayDay', left or s.payday.minutes * 60) end
     end
-    if s.timer_hud.enabled then
-        local item = nearest(s.timers)
-        if item then add('timer_hud', item.label, remaining(item, now), item.paused_remaining,item.completed)
-        elseif M.moving == 'timer_hud' then add('timer_hud', 'Таймер', 300) end
+    local item=s.timer_hud.enabled and nearest(s.timers)
+    if M.moving=='timer_hud' and not item then add('timer_hud','Таймер',300)
+    elseif item then add('timer_hud',item.label,remaining(item,now),item.paused_remaining,item.completed)
+    elseif fade and fade.alpha>0 and fade.item then
+        local old=fade.item
+        add('timer_hud',old.label,remaining(old,now),old.paused_remaining,old.completed)
     end
     if M.moving=='music_mini' then
         local pos=type(s.music_mini)=='table' and s.music_mini.pos or nil
@@ -29901,19 +31988,39 @@ local function layout(c)
         return {{key='online_hud',label='Онлайн',counter='00:00:00',w=w*scale,h=h*scale,online=stat,scale=scale,
             x=axis(pos,'x','width',screen.x,screen.x-160),y=axis(pos,'y','height',screen.y,screen.y/2)}}
     end
-    for i, card in ipairs(cards) do
-        local other = cards[3-i]
-        local x, y = screen.x/2, screen.y-44
-        if card.payday then y=screen.y-16-card.h/2 end
-        if other and not other.pos and not card.pos then
-            if other.w+card.w+22 <= screen.x then
-                x = x + (i == 1 and -1 or 1) * (other.w+10)/2
-            elseif i == 2 then y = y-66 end
+    local rows={}
+    local function place(card)
+        if card.pos then
+            card.x=axis(card.pos,'x','width',screen.x,screen.x/2)
+            card.y=axis(card.pos,'y','height',screen.y,screen.y-16-card.h/2)
+            return
         end
-        card.x = axis(card.pos, 'x', 'width', screen.x, x)
-        card.y = axis(card.pos, 'y', 'height', screen.y, y)
+        local row=rows[#rows]
+        if not row or row.w+10+card.w>screen.x-12 then row={w=0,h=0};rows[#rows+1]=row end
+        row.w=row.w+(row.w>0 and 10 or 0)+card.w
+        row.h=math.max(row.h,card.h)
+        row[#row+1]=card
+    end
+    for _,card in ipairs(cards) do place(card) end
+    if formation and ui.GetTime()==formation.frame then place(formation) end
+    local bottom=screen.y-16
+    for _,row in ipairs(rows) do
+        local x=(screen.x-row.w)/2
+        for _,card in ipairs(row) do
+            card.x,card.y=x+card.w/2,math.max(card.h/2+6,bottom-card.h/2)
+            x=x+card.w+10
+        end
+        bottom=bottom-row.h-10
     end
     return cards
+end
+
+function M.formationPosition(c,w,h)
+    if not c.setting.timer_hud or not c.setting.payday then return c.raw.GetIO().DisplaySize.x/2,c.raw.GetIO().DisplaySize.y-16-h/2 end
+    formation={w=w,h=h,frame=c.raw.GetTime()}
+    layout(c)
+    local d=c.raw.GetIO().DisplaySize
+    return formation.x or d.x/2,formation.y or d.y-16-h/2
 end
 
 local function paint(ui, dl, card, palette)
@@ -29942,6 +32049,7 @@ local function paint(ui, dl, card, palette)
         end
         return
     end
+    if not card.timer then
     dl:AddRectFilled(v(x,y),v(x+card.w,y+card.h),bg,7,15)
     if palette then dl:AddRect(v(x,y),v(x+card.w,y+card.h),ui.GetColorU32Vec4(palette.line),7,15,1) end
     local size = ui.CalcTextSize(card.counter)
@@ -29960,12 +32068,40 @@ local function paint(ui, dl, card, palette)
     dl:AddText(v(x+10,center-(card.paused and 9 or 0)),fg,label)
     if card.paused then dl:AddText(v(x+10,center+9),color(.7,.72,.74),'Пауза') end
     dl:AddText(v(x+card.w-size.x-10,center),accent,card.counter)
+        return
+    end
+    local info=card.timer
+    local face,k=info.face,info.scale
+    local function ink(t)return ui.GetColorU32Vec4(ui.ImVec4(t.x,t.y,t.z,t.w*(card.alpha or 1))) end
+    local function pos(dx,dy)return v(x+dx*k,y+dy*k) end
+    local w=card.w/k
+    dl:AddRectFilled(pos(1,1),pos(w-1,55),ink(palette.tab),7*k,15)
+    dl:AddRect(pos(1,1),pos(w-1,55),ink(palette.line),7*k,15,1)
+    local function draw(str,px,dx,cy,t,slot)
+        local size=face:CalcTextSizeA(px*k,1000000,0,str)
+        dl:AddTextFontPtr(face,px*k,pos(dx+(slot and (slot-size.x/k)/2 or 0),cy-size.y/(2*k)),ink(t),str)
+    end
+    draw(card.label,18,8,card.paused and 21 or 28,palette.text)
+    if card.paused then draw('Пауза',15,8,40,palette.text) end
+    local start=w-8-info.digits
+    if info.completed then draw(card.counter,22,start,28,palette.def)
+    else
+        for i=1,#card.counter do draw(card.counter:sub(i,i),22,start+(i-1)*info.slot,28,palette.def,info.slot) end
+    end
 end
 
 function M.hud(c)
-    if not c.setting.timer_hud or not (c.setting.timer_hud.enabled or c.setting.payday.enabled) then return end
+    if not c.setting.timer_hud or not c.setting.payday then return end
+    local item=c.setting.timer_hud.enabled and nearest(c.setting.timers)
+    fade=fade or {alpha=0}
+    local visual=c.setting.visual or {}
+    local step=visual.reduced and 1 or math.max(.001,c.raw.GetIO().DeltaTime)*6*math.max(.25,math.min(2,(tonumber(visual.speed) or 100)/100))
+    fade.alpha=math.max(0,math.min(1,fade.alpha+(item and step or -step)))
+    if item then fade.item=item elseif fade.alpha==0 then fade.item=nil end
+    if not fade.item and not c.setting.payday.enabled then return end
     for _, card in ipairs(layout(c)) do
-        if card.key ~= M.moving then
+        if card.key ~= M.moving and (card.pos or not c.hideAuto) then
+            if card.timer then card.alpha=fade.alpha end
             local x,y=c.imgui.dragRect('timer:'..card.key,card.x-card.w/2,card.y-card.h/2,card.w,card.h,c.hudDrag,
                 function(nx,ny,d)
                     c.setting[card.key].pos={x=nx+card.w/2,y=ny+card.h/2,width=d.x,height=d.y}
@@ -30135,18 +32271,21 @@ function T.bind(c)
   local d=cfg();local colors=c.palette();local io=raw.GetIO()
   local sw,sh=io.DisplaySize.x,io.DisplaySize.y
   if sw<=16 or sh<=16 then return end
-  local scale=min(1.3,max(.72,sw/1280));local style=clamp(d.toastStyle or 1,1,5)
-  local width=min(sw-12,(style==2 and 340 or style==3 and 390 or 470)*scale)
+  local scale=min(1,max(.72,sw/1280));local style=clamp(d.toastStyle or 1,1,5)
+  local width=min(620*scale,sw*.8)
   local size=clamp(d.toastSize or 18,14,24)*scale
   local face=c.standardFont()
+  local regular=face;local heavy=c.titleFont and c.titleFont() or face
   local V,C=raw.ImVec2,raw.ImVec4;local col=raw.GetColorU32Vec4
   local dl=raw.GetForegroundDrawList()
   local function rgb(v,a,default) v=v or default;return col(C(v.x,v.y,v.z,clamp(a,0,1))) end
   local function drawText(text,px,x,y,color,w)
+   local adjusted=px*1.18; y=y-(adjusted-px)*.5;px=adjusted
    if face then dl:AddTextFontPtr(face,px,V(x,y),color,text,nil,w or 0)
    else dl:AddText(V(x,y),color,text) end
   end
   local function measure(text,px,w)
+   px=px*1.18
    if face and face.CalcTextSizeA then local ok,v=pcall(face.CalcTextSizeA,face,px,1e6,w or 0,text);if ok and v then return v end end
    local size=raw.CalcTextSize(text)
    if w and w>0 and size.x>w then return V(w,max(size.y,math.ceil(size.x/w)*size.y)) end
@@ -30177,11 +32316,28 @@ function T.bind(c)
   local anchor=move and 7 or clamp(d.anchor or 6,1,7)
   local top=anchor==1 or anchor==2 or anchor==5
   local gap=8;local edge=move and 0 or 4
-  local bodyW=width-24*scale
-  local iconW=style==5 and size*1.35+9*scale or 0
-  local titleH=(style==2 or style==3) and 0 or (size+4)*scale
-  local lineH=max(size*1.16,style==5 and size*1.35 or 0)
-  local padding=18*scale+titleH+(move and 36*scale or 0)
+   local title='State Helper'
+   -- Match the PC calendar suffix; mobile has no accepted-holiday flow.
+   if d.festiveToast and c.setting().winter_enabled then
+    local m=tonumber(os.date('*t').month) or 1
+    local season=(m==12 or m<=2) and 'Зима' or m<=5 and 'Весна' or m<=8 and 'Лето' or 'Осень'
+    title=title..'  /  '..season
+   end
+  local padX=(style==2 and 12 or 19)*scale+1
+  local padY=(style==2 and 7 or 12)*scale+1
+  local stripe=style==4 and 3*scale or 0
+  local titleSize=max(12*scale,size-scale)
+  local titleH=(style==2 or style==3) and 0 or titleSize*1.2+6*scale
+  local iconW=style==5 and size*1.35+6*scale or 0
+  local lineH=size*1.28;local iconH=style==5 and lineH*.35 or 0
+  local padding=iconH+2*padY+titleH+(move and 36*scale or 0)
+  face=heavy;local bodyW=move and 340*scale or (titleH>0 and measure(title,titleSize).x or 0)
+  face=regular;for _,q in ipairs(render) do
+   local label=q.text..(q.count>1 and ' x'..q.count or '')
+   bodyW=max(bodyW,math.ceil(measure(label,size).x+iconW))
+  end
+  bodyW=max(1,min(bodyW,width-2*padX-stripe))
+  width=bodyW+2*padX+stripe
   local maxLines=max(1,floor((sh-edge*2-padding)/lineH))
   local cards,total={},0
   local t=now()
@@ -30216,13 +32372,7 @@ function T.bind(c)
    local q,txt,h=card.q,card.lines,card.h
    local y=top and y0+offset or y0+total-offset-h
    offset=offset+h+gap
-   local title='State Helper'
-   -- Match the PC calendar suffix; mobile has no accepted-holiday flow.
-   if d.festiveToast and c.setting().winter_enabled then
-    local m=tonumber(os.date('*t').month) or 1
-    local season=(m==12 or m<=2) and 'Зима' or m<=5 and 'Весна' or m<=8 and 'Лето' or 'Осень'
-    title=title..'  /  '..season
-   end
+
    local f=move and 1 or clamp((q.ends-t)/(q.duration or 1),0,1)
    local fade=1
    local anim=(move or d.reduced) and 1 or d.toastAnim
@@ -30235,12 +32385,14 @@ function T.bind(c)
    local alpha=(clamp(d.opacity or 94,30,100)*.01)*fade
    local accent=colors[q.kind] or colors.def or C(.12,.50,1,1)
    local bg=colors.main or C(.10,.10,.10,1);local ink=colors.text or C(.95,.95,.95,1)
-   dl:AddRectFilled(V(x,y),V(x+width,y+h),rgb(bg,alpha,bg),style==3 and 3*scale or 8*scale,15)
+   fade=alpha
+   dl:AddRectFilled(V(x,y),V(x+width,y+h),rgb(bg,alpha,bg),8*scale,15)
+   dl:AddRect(V(x,y),V(x+width,y+h),rgb(colors.line,alpha,bg),8*scale,15,1)
    if style==4 then dl:AddRectFilled(V(x,y),V(x+4*scale,y+h),rgb(accent,fade,accent),3*scale,15) end
    if titleH>0 then
-    local titleWidth=measure(title,size).x
-    local titleSize=titleWidth>width-24*scale and size*(width-24*scale)/titleWidth or size
-    drawText(title,titleSize,x+(width-measure(title,titleSize).x)*.5,y+6*scale,rgb(accent,fade,accent))
+    face=heavy;local tw=measure(title,titleSize).x
+    local px=tw>bodyW and titleSize*bodyW/tw or titleSize
+    drawText(title,px,x+(width+stripe-measure(title,px).x)*.5,y+padY+titleSize*.1,rgb(accent,fade,accent));face=regular
    end
    local start=1
    if #txt>card.n then
@@ -30248,7 +32400,7 @@ function T.bind(c)
     local pages=math.ceil(#txt/card.n)
     start=min(#txt-card.n+1,1+min(pages-1,floor((1-f)*pages))*card.n)
    end
-   local bodyX,bodyY=x+12*scale,y+9*scale+titleH
+   local bodyX,bodyY=x+padX+stripe,y+padY+titleH+(lineH-size)*.5
    if style==5 and start==1 then
     local inkIcon=rgb(accent,fade,accent);local isz=size*1.30
     if q.kind=='success' then
@@ -30267,7 +32419,7 @@ function T.bind(c)
    for k=1,start-1 do local _,last=source:find(txt[k],cursor,true);cursor=last and last+1 or cursor end
    for j=1,card.n do
     local at=start+j-1;local inset=at==1 and iconW or 0
-    local row=txt[at];local xx,yy=bodyX+inset,bodyY+(j-1)*lineH
+    local row=txt[at];local xx,yy=bodyX+inset,bodyY+(j-1)*lineH+(j==1 and iconH*.5 or iconH)
     local first,last=source:find(row,cursor,true)
     if q.spans and first then
      local painted=first
@@ -30288,7 +32440,10 @@ function T.bind(c)
     else drawText(row,size,xx,yy,rgb(ink,fade,ink)) end
     if last then cursor=last+1 end
    end
-   if d.timer~=false and f>0 then dl:AddRectFilled(V(x,y+h-3*scale),V(x+width*f,y+h),rgb(accent,fade,accent),2*scale,15) end
+   if not move and d.timer~=false and f<1 then
+    local left,right=rgb(accent,fade,accent),rgb(colors.def,fade,accent)
+    dl:AddRectFilledMultiColor(V(x+1,y+h-3*scale-1),V(x+1+(width-2)*(1-f),y+h-1),left,right,right,left)
+   end
    if move then
     raw.SetNextWindowPos(V(x,y),raw.Cond.Always);raw.SetNextWindowSize(V(width,h),raw.Cond.Always)
     local wf=raw.WindowFlags
@@ -30525,6 +32680,10 @@ return function(raw)
         dragOrder=dragOrder+1
         dragTargets[id]={id=id,frame=dragEpoch,order=dragOrder,x=x,y=y,left=x+hit[1],top=y+hit[2],
             right=x+hit[1]+hit[3],bottom=y+hit[2]+hit[4],priority=options.priority or 1,capture=options.capture==true}
+        if options.tap and pointer and pointer.windowTarget==id and pointer.released and not pointer.drag and not pointer.windowCommitted then
+            pointer.windowCommitted=true
+            options.tap(pointer.x-pointer.windowX,pointer.y-pointer.windowY)
+        end
         local active=pointer and pointer.windowTarget==id and pointer.drag
         if active then
             x,y=bounded(pointer.windowX+pointer.cursorX-pointer.x,pointer.windowY+pointer.cursorY-pointer.y)
