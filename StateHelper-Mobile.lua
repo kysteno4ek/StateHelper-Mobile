@@ -3,7 +3,7 @@ script_name('State Mobile')
 local author = script_author or script_authors
 author('Kane')
 script_description('Script for employees of state organizations on the Arizona Role Playing Mobile')
-script_version('3.1-neo.41')
+script_version('3.1-neo.42')
 script_properties('work-in-pause')
 
 -- State Mobile / NeoMLoader
@@ -3943,43 +3943,9 @@ end
 
 -- Phone-friendly real position editor: the preview has the screen aspect ratio,
 -- and the saved position uses the raw display coordinates read by membersFrame.
-function hall.memberPositionEditor()
-    local id='##SHMembersPosition'
-    local draft=hall.memberPositionDraft
-    if not draft then return end
-    imgui.SetNextWindowSize(imgui.ImVec2(430,306),imgui.Cond.Always)
-    if imgui.BeginPopupModal(id,nil,imgui.WindowFlags.NoTitleBar+imgui.WindowFlags.NoMove+imgui.WindowFlags.NoResize) then
-        local display=rawImgui.GetIO().DisplaySize
-        local sw,sh=math.max(1,display.x),math.max(1,display.y)
-        local w,h=math.min(390,205*sw/sh),math.min(205,390*sh/sw)
-        local x,y=(430-w)*.5,42
-        gui.pcText(10,10,u8'Переместить мемберс',bold_font[1],cl.text,410,.5)
-        gui.DrawBox({x,y},{w,h},cl.bg,cl.line,6,15)
-        imgui.SetCursorPos(imgui.ImVec2(x,y))
-        imgui.InvisibleButton('##SHMembersPositionDrag',imgui.ImVec2(w,h))
-        if imgui.IsItemActive() or (imgui.IsItemHovered() and imgui.IsMouseClicked(0)) then
-            local mouse=imgui.GetMousePos()
-            -- The item advanced the cursor; window origin remains stable while dragging.
-            local winPos=imgui.GetWindowPos()
-            draft.x=math.max(0.02,math.min(.98,(mouse.x-winPos.x-x)/w))
-            draft.y=math.max(0.02,math.min(.98,(mouse.y-winPos.y-y)/h))
-        end
-        local px,py=x+draft.x*w,y+draft.y*h
-        gui.DrawCircle({px,py},5,cl.def)
-        local label=u8'Организация | Онлайн: 12'
-        local lx=math.max(x+4,math.min(x+w-130,px-65))
-        gui.pcText(lx,math.max(y+4,py-20),label,font[2],cl.text,125,.5)
-        if gui.Button(u8'Сбросить##SHMemberPosReset',{12,265},{125,28}) then
-            draft.x,draft.y=math.max(.02,1-30/sw),1/3
-        end
-        if gui.Button(u8'Отмена##SHMemberPosCancel',{153,265},{125,28}) then
-            hall.memberPositionDraft=nil;imgui.CloseCurrentPopup()
-        elseif gui.Button(u8'Сохранить##SHMemberPosSave',{294,265},{125,28}) then
-            setting.mb.pos={x=math.floor(draft.x*sw),y=math.floor(draft.y*sh),width=sw,height=sh}
-            queueSettingsSave();hall.memberPositionDraft=nil;imgui.CloseCurrentPopup()
-        end
-        imgui.EndPopup()
-    end
+function hall.startMembersMove()
+    members_wait.moving={pos=setting.mb.pos}
+    closeMainWindow()
 end
 
 -- Native mimgui popup, not the old multi-column grid below the setting.
@@ -4790,15 +4756,9 @@ function hall.settings()
             end
             new_draw(945,35)
             gui.Text(26,954,'Положение текста',font[3])
-            if gui.Button(u8'Изменить...##MembersPos',{491,950},{99,25}) then
-                local d=rawImgui.GetIO().DisplaySize
-                local p=setting.mb.pos or {}
-                local sw,sh=tonumber(p.width) or d.x,tonumber(p.height) or d.y
-                hall.memberPositionDraft={x=math.max(.02,math.min(.98,(tonumber(p.x) or d.x-30)/math.max(1,sw))),
-                    y=math.max(.02,math.min(.98,(tonumber(p.y) or d.y/3)/math.max(1,sh)))}
-                imgui.OpenPopup('##SHMembersPosition')
+            if gui.Button(u8'Переместить##MembersPos',{473,950},{117,26}) then
+                hall.startMembersMove()
             end
-            hall.memberPositionEditor()
             new_draw(990,57)
             gui.fit(26,999,380,'Максимум сотрудников на экране')
             gui.TextInfo({26,1020},{'0 - показывать всех'})
@@ -13489,6 +13449,7 @@ smartFormation.blocked=function()
 end
 
 local function fastBlockedReason()
+    if members_wait and members_wait.moving then return 'members' end
     if hall.ads.visible() then return 'ads' end
     if hall.broadcast.visible() then return 'broadcast' end
     if hall.marker.moving or neoTimers.moving then return 'marker' end
@@ -13629,10 +13590,24 @@ local function fastPickPlayer(tap, display, scaleX, scaleY)
     return target, summary
 end
 
+fastSettings.names={}
+function fastSettings.cleanName(value)
+    if type(value)~='string' then return end
+    local name=value:gsub('{%x+}',''):match('^%s*(.-)%s*$')
+    if #name>32 or not name:find('[%a\128-\255]') or name:find('[%s%c]') then return end
+    return name
+end
 function fastSettings.nickname(id)
-    local a,b=gameCallFast(_G.sampGetPlayerNickname or sampGetPlayerNickname,id)
-    if a==true or a==1 then a=b end
-    if type(a)=='string' and a~='' then return a end
+    local cached=fastSettings.names[id]
+    if cached then return cached end
+    local function read(fn)
+        local a,b,c=gameCallFast(fn,id)
+        if a==false then return end
+        return fastSettings.cleanName(a) or fastSettings.cleanName(b) or fastSettings.cleanName(c)
+    end
+    local name=read(_G.sampGetPlayerNickname or sampGetPlayerNickname) or read(_G.sampGetPlayerName)
+    if name then return name end
+    if members_wait and members_wait.identities then return members_wait.identities[id] end
 end
 function fastSettings.position(id,ped)
     local x,y,z=fastCoords(getCharCoordinates,ped)
@@ -15833,7 +15808,7 @@ do
     function m.reset()
         clear()
         m.after=0
-        m.manual=nil
+        m.manual,m.identities,m.nextRequest,m.status=nil,nil,nil,nil
         members={}
         org={name='Организация',online=0,afk=0}
         m.hud=nil
@@ -15842,32 +15817,40 @@ do
     end
     function m.session()
         local server,oid=formationServer(),tonumber(setting.org)
-        local online=server~='' and neoNative.flag('isSampAvailable')
-            and (not neoNative.has('sampIsLocalPlayerSpawned') or neoNative.flag('sampIsLocalPlayerSpawned'))
-            and (not neoNative.has('sampGetGamestate') or neoNative.connected())
-        local player=online and neoNative.localId(PLAYER_PED or playerPed) or nil
+        local available=neoNative.flag('isSampAvailable')
+        local spawned=neoNative.has('sampIsLocalPlayerSpawned')
+        local online=available and (not spawned or neoNative.flag('sampIsLocalPlayerSpawned'))
+            and (spawned or not neoNative.has('sampGetGamestate') or neoNative.connected())
+        if server=='' and online and neoNative.call then
+            server=tostring(neoNative.call('sampGetCurrentServerName') or '')
+        end
+        local player=online and (neoNative.localId(PLAYER_PED or playerPed) or (my and my.id)) or nil
         if m.server~=server or m.oid~=oid or m.player~=player or m.online~=online or m.config~=setting.mb or m.enabled~=setting.mb.func then
             m.reset()
             m.server,m.oid,m.player,m.online,m.config,m.enabled=server,oid,player,online,setting.mb,setting.mb.func
         end
-        if m.pending and os.time()>=m.pending.deadline then clear() end
+        local now=os.time()
+        if m.pending and now>=m.pending.deadline then clear();m.status='Нет ответа на /members' end
+        if m.nextRequest then wait_mb=math.max(0,m.nextRequest-now) end
         return online and setting.mb.func
     end
     function m.request(manual)
-        if not m.session() or m.members or os.time()<m.after or smartFormation.fetching
+        if not m.session() then m.status='Ожидание подключения';return false end
+        if m.members then return false end
+        m.status='Ожидание обновления списка'
+        if os.time()<m.after or smartFormation.fetching
             or neoPolice.wantedRequest or neoLicense.pending or neoLicense.lookup or activeRoleplay
-            or mobileKeyboardVisible() or neoNative.flag('sampIsChatInputActive')
+            or mobileKeyboardVisible()
             or gameFlag(sampIsDialogActive) or gameFlag(isPauseMenuActive) or gameFlag(isGamePaused) then return false end
-        if s_na=='VC' then
-            wait_mb=15
-            if manual then return pcall(sampSendChat,'/members') end
-            return false
-        end
+        m.status='Запрашиваю список сотрудников...'
+        m.nextRequest=os.time()+15
         m.pending={deadline=os.time()+8,rows={},ids={},pages={},count=0}
         m.members=true
         wait_mb=15
-        local ok,result=pcall(sampSendChat,'/members')
-        if not ok or result==false then clear();return false end
+        local ok,result
+        if neoNative.try then ok,result=neoNative.try('sampSendChat','/members')
+        else ok,result=pcall(sampSendChat,'/members') end
+        if not ok or result==false then clear();m.status='Не удалось отправить /members';return false end
         return true
     end
     local function trim(v) return v:match('^%s*(.-)%s*$') end
@@ -15931,10 +15914,13 @@ do
         end
         if #p.rows==online then
             members=p.rows
+            m.identities={}
+            for _,member in ipairs(members) do m.identities[member.id]=member.identity end
+            m.status=online==0 and 'Сотрудников в сети нет' or nil
             org={name=name,online=online,afk=getAfkCount()}
             m.hud=nil
             smartFormation.cacheRows(members,online,m.server,m.oid,runtimeTime(),name)
-        end
+        else m.status='Получен неполный список' end
         return finish()
     end
 end
@@ -15942,7 +15928,9 @@ end
 function activate_function_members()
     while true do
         wait(250)
-        if setting.mb.func and wait_mb==0 then members_wait.request(false) end
+        if setting.mb.func and (not members_wait.nextRequest or os.time()>=members_wait.nextRequest) then
+            members_wait.request(false)
+        end
     end
 end
 EXPORTS={}
@@ -15976,9 +15964,13 @@ do
             h.width=math.max(h.width,w)
             h.rows[#h.rows+1]={text=text,color=color,width=w}
         end
-        if imgui.sizeSample()=='members' and #members==0 then row('Пример сотрудника [25]',normal)
+        h.status=m.status;h.moving=m.moving
+        if (m.moving or imgui.sizeSample()=='members') and #members==0 then row('Пример сотрудника [25]',normal)
         elseif org.name=='Гражданин' then row('Вы не состоите в организации',normal)
-        elseif #members==0 then row(('Мемберс обновится через %d сек.'):format(wait_mb),normal)
+        elseif #members==0 then
+            local state=m.status or 'Ожидание обновления списка'
+            if wait_mb>0 and not m.members then state=state..(' · через %d сек.'):format(wait_mb) end
+            row(state,normal)
         else
             local hidden=0
             for _,e in ipairs(members) do
@@ -16032,7 +16024,7 @@ do
         local h=m.hud
         local work=neoParity.memberColor('work')
         local limit=tonumber(mb.max_visible) or 0
-        if not h or h.sample~=(imgui.sizeSample()=='members') or h.source~=members or h.name~=org.name or h.online~=org.online or h.afk~=org.afk
+        if not h or h.status~=m.status or h.moving~=m.moving or h.sample~=(imgui.sizeSample()=='members') or h.source~=members or h.name~=org.name or h.online~=org.online or h.afk~=org.afk
             or h.face~=face or h.size~=size or h.flag~=flag or h.vis~=mb.vis or h.normal~=mb.color.default
             or h.mask~=mask or h.work~=work or h.limit~=limit or h.form~=mb.form or h.showAfk~=mb.afk
             or h.id~=mb.id or h.rank~=mb.rank or h.warn~=mb.warn or h.tags~=setting.mb_tags
@@ -16042,21 +16034,26 @@ do
         local display=ui.GetIO().DisplaySize
         local dl=windows.main[0] and ui.GetForegroundDrawList() or ui.GetBackgroundDrawList()
         local step=math.max(math.ceil(size)+2,mb.dist)
-        local pos=mb.pos or {}
+        local pos=m.moving and m.moving.pos or mb.pos or {}
         local x,y=tonumber(pos.x) or display.x-30,tonumber(pos.y) or display.y/3
         if (tonumber(pos.width) or 0)>0 then x=x*display.x/pos.width end
         if (tonumber(pos.height) or 0)>0 then y=y*display.y/pos.height end
         local w=math.min(display.x-12,h.width)
         local height=math.min(display.y-12,step*#h.rows+9+size)
         local left,top=imgui.dragRect('members_hud',mb.invers and x or x-w,y-step-9,w,height,
-            windows.main[0] and imgui.sizeSample()~='members' and not neoTimers.moving and not hall.marker.moving,function(nx,ny,d)
-                mb.pos={x=mb.invers and nx or nx+w,y=ny+step+9,width=d.x,height=d.y}
-                queueSettingsSave()
+            m.moving~=nil or (windows.main[0] and imgui.sizeSample()~='members' and not neoTimers.moving and not hall.marker.moving),function(nx,ny,d)
+                local nextPos={x=mb.invers and nx or nx+w,y=ny+step+9,width=d.x,height=d.y}
+                if m.moving then m.moving.pos=nextPos else mb.pos=nextPos;queueSettingsSave() end
             end,{priority=21,capture=true,tap=function(dx,dy)
-                if imgui.sizeSample()~='members' and dy<=step+5 and (mb.invers and dx<=h.title or not mb.invers and dx>=w-h.title) then
+                if not m.moving and imgui.sizeSample()~='members' and dy<=step+5 and (mb.invers and dx<=h.title or not mb.invers and dx>=w-h.title) then
                     m.manual=true
                 end
             end})
+        if m.moving then
+            local move=m.moving
+            move.x,move.y,move.w,move.h=left,top,w,height
+            dl:AddRect(ui.ImVec2(left-4,top-4),ui.ImVec2(left+w+4,top+height+4),ui.GetColorU32Vec4(cl.def),6,15,2)
+        end
         local tx=mb.invers and left or left+w-h.title
         for _,v in ipairs(h.parts) do paint(dl,h,v,tx+v.offset,top) end
         local base=top+step+9
@@ -16069,6 +16066,39 @@ do
     end)
     frame.HideCursor=true
     m.frame=frame
+    m.moveFrame=imgui.OnFrame(function()
+        if not m.moving then return false end
+        if windows.main[0] or not setting.mb.func then m.moving=nil;return false end
+        return m.moving.x~=nil and not scene_active and not gameFlag(isPauseMenuActive) and not gameFlag(sampIsDialogActive)
+    end,function()
+        local a=m.moving
+        local d=ui.GetIO().DisplaySize
+        local k=math.min(imgui.getScale(),(d.x-12)/245)
+        local x=math.max(6,math.min(d.x-245*k-6,a.x+(a.w-245*k)/2))
+        local y=a.y+a.h+8
+        if y+46*k>d.y-6 then y=math.max(6,a.y-46*k-8) end
+        imgui.SetNextWindowPos(imgui.ImVec2(x,y),imgui.Cond.Always)
+        imgui.SetNextWindowSize(imgui.ImVec2(245,46))
+        imgui.Begin('##memberPositionControls',nil,imgui.WindowFlags.NoDecoration+imgui.WindowFlags.NoMove+imgui.WindowFlags.NoSavedSettings+imgui.WindowFlags.NoBackground)
+        local function action(text,x,bg,color)
+            imgui.SetCursorPos(imgui.ImVec2(x,6))
+            imgui.PushStyleColor(imgui.Col.Button,bg)
+            imgui.PushStyleColor(imgui.Col.ButtonHovered,bg)
+            imgui.PushStyleColor(imgui.Col.Text,color)
+            local hit=imgui.Button(u8(text),imgui.ImVec2(113,34))
+            imgui.PopStyleColor(3)
+            return hit
+        end
+        local done=action('Готово##mbDone',6,cl.def,ui.ImVec4(1,1,1,1))
+        local cancel=action('Отмена##mbCancel',125,cl.bg,cl.text)
+        imgui.End()
+        if done or cancel then
+            if done and a.pos then setting.mb.pos=a.pos;queueSettingsSave() end
+            m.moving=nil
+            openNeoSettings(5)
+        end
+    end)
+    m.moveFrame.HideCursor=false
 end
 function getAfkCount()
 	local count = 0
@@ -17502,9 +17532,7 @@ function time()
 			end
 		end
 		
-		if wait_mb > 0 then
-			wait_mb = wait_mb - 1
-		end
+
 		
 
 		
@@ -18411,8 +18439,24 @@ do
         create=neoNative.get('lua_thread.create'),wait=neoNative.get('wait'),
         now=neoNative.has('getGameTimer') and neoNative.seconds or nil
     })
-    function hook.onPlayerQuit(id) if hall.scores then hall.scores[id]=nil end;neoAutomation.playerQuit(id); neoAfind.playerQuit(id) end
+    function hook.onPlayerJoin(id,color,npc,nickname)
+        fastSettings.names[id]=fastSettings.cleanName(nickname)
+        if members_wait.identities then members_wait.identities[id]=nil end
+    end
+    function hook.onSetPlayerName(id,name,success)
+        if success==true or success==1 then
+            fastSettings.names[id]=fastSettings.cleanName(name)
+            if members_wait.identities then members_wait.identities[id]=nil end
+        end
+    end
+    function hook.onPlayerQuit(id)
+        fastSettings.names[id]=nil
+        if members_wait.identities then members_wait.identities[id]=nil end
+        if hall.scores then hall.scores[id]=nil end;neoAutomation.playerQuit(id); neoAfind.playerQuit(id) end
     local function resetSession()
+        fastSettings.names={}
+        fastWheel=nil;windows.fast[0]=false
+        members_wait.moving=nil;members_wait.reset()
         id_player_go,text_godeath,fire_active,num_give_gov=nil,nil,false,-1
         activeRoleplay=nil
         clearRoleplayDialog()
